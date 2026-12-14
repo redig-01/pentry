@@ -6,11 +6,11 @@
 
 **Catch web security regressions in your Node.js tests and CI.**
 
-[Quick start](#quick-start) Â· [Demo](#demo) Â· [Checks](./docs/checks.md) Â· [API](./docs/api.md) Â· [CI](./docs/ci-integration.md)
+[Quick start](#quick-start) &middot; [Demo](#demo) &middot; [Checks](./docs/checks.md) &middot; [API](./docs/api.md) &middot; [CI](./docs/ci-integration.md)
 
 <img src="./docs/demo.svg" width="860" alt="Abbreviated CLI output. Pentry flags a missing HttpOnly cookie attribute on port 4000 and finds no cookie issues on the hardened app on port 4001.">
 
-[Node.js 18+](./package.json) Â· [Zero runtime dependencies](https://www.npmjs.com/package/@red_official/pentry) Â· [MIT](./LICENSE)
+[Node.js 18+](./package.json) &middot; [Zero runtime dependencies](https://www.npmjs.com/package/@red_official/pentry) &middot; [MIT](./LICENSE)
 
 </div>
 
@@ -122,4 +122,4 @@ Pentry defaults to local targets. Only enable `allowExternal` for systems you
 own or have permission to test. Automated checks cover common regressions and
 leave application-specific risks for manual review.
 
-[Security policy](./SECURITY.md) Â· [Contributing](./CONTRIBUTING.md) Â· [License](./LICENSE)
+[Security policy](./SECURITY.md) &middot; [Contributing](./CONTRIBUTING.md) &middot; [License](./LICENSE)
