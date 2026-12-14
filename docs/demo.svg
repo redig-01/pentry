@@ -1,0 +1,43 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="960" height="412" viewBox="0 0 960 412" role="img" aria-labelledby="title">
+  <title id="title">Pentry cookie check, abbreviated output before and after hardening</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".6">
+      <stop stop-color="#cfbeff"/><stop offset=".52" stop-color="#9076fa"/><stop offset="1" stop-color="#5643ce"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="960" height="412" rx="20"/></clipPath>
+    <clipPath id="typing"><rect class="type" x="94" y="279" width="680" height="40"/></clipPath>
+  </defs>
+  <style>
+    text {font: 21px Consolas, 'Liberation Mono', monospace; fill:#f5f3ff}
+    .muted {fill:#afaac6}
+    .prompt {fill:#bd9aff;font-weight:bold}
+    .ok {fill:#6ee7bd}
+    @media (prefers-reduced-motion: no-preference) {
+      .type {animation: type 10s steps(45) infinite}
+      .result {animation: show 10s infinite}
+      @keyframes type {0%,30% {width:0} 48%,100% {width:680px}}
+      @keyframes show {0%,52% {opacity:0} 55%,100% {opacity:1}}
+    }
+  </style>
+  <g clip-path="url(#frame)">
+    <rect width="960" height="412" fill="url(#sky)"/>
+    <path d="M-30 260Q260 -40 620 0T990 -150M-30 310Q260 10 620 50T990 -100M430 490Q840 435 1000 100" stroke="#fff" stroke-opacity=".14" stroke-width="34" fill="none"/>
+    <rect x="32" y="42" width="896" height="350" rx="17" fill="#392497" opacity=".32"/>
+    <rect x="32" y="30" width="896" height="350" rx="17" fill="#13121f" stroke="#ffffff" stroke-opacity=".4"/>
+    <circle cx="62" cy="58" r="6" fill="#ff786e"/><circle cx="83" cy="58" r="6" fill="#ffcd66"/><circle cx="104" cy="58" r="6" fill="#67db96"/>
+    <text x="480" y="64" text-anchor="middle" class="muted" style="font-size:17px">pentry / vulnerable-app</text>
+    <path stroke="#302e40" d="M32 85H928M64 258H896"/>
+    <text x="64" y="131" class="prompt">❯</text>
+    <text x="96" y="131">pentry scan http://localhost:4000 <tspan class="prompt">--only</tspan> cookies</text>
+    <rect x="64" y="159" width="60" height="30" rx="5" fill="#ffcd75"/>
+    <text x="75" y="181" style="fill:#20162c;font-weight:bold">MED</text>
+    <text x="142" y="181">Cookie missing HttpOnly flag <tspan class="muted">(session)</tspan></text>
+    <text x="142" y="219"><tspan class="ok">Fix:</tspan> Add the HttpOnly attribute to session/auth cookies.</text>
+    <text x="64" y="305" class="prompt">❯</text>
+    <text x="96" y="305" clip-path="url(#typing)">pentry scan http://localhost:4001 <tspan class="prompt">--only</tspan> cookies</text>
+    <g class="result">
+      <path d="m68 342 7 7 14-16" stroke="#6ee7bd" stroke-width="3" fill="none"/>
+      <text x="104" y="349" class="ok">No issues found.</text>
+    </g>
+  </g>
+</svg>
