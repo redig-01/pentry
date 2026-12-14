@@ -6,6 +6,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-14
+
 ### Fixed
 
 - **Safety gate:** hostnames starting with `fc`, `fd` or `fe80` (for example
@@ -131,7 +133,8 @@ Initial development release (pre-1.0, not published to npm).
 - Custom check support via the `Check` interface.
 - Zero runtime dependencies.
 
-[Unreleased]: https://github.com/redig-01/pentry/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/redig-01/pentry/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/redig-01/pentry/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/redig-01/pentry/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/redig-01/pentry/releases/tag/v1.0.0
 [0.3.0]: https://github.com/redig-01/pentry/compare/v0.2.0...v0.3.0
