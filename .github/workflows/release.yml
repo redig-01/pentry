@@ -74,7 +74,12 @@ jobs:
           fi
 
       - if: steps.published.outputs.skip == 'false'
-        run: npm publish --provenance --access public
+        run: |
+          # npm 11 drops the leading ./ form of the CLI path in older tags.
+          if [[ "$(node -p "require('./package.json').bin.pentry")" == "./dist/cli.js" ]]; then
+            npm pkg set bin.pentry=dist/cli.js
+          fi
+          npm publish --provenance --access public
 
   github-release:
     name: Create GitHub release
