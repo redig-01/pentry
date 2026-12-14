@@ -16,26 +16,12 @@ import type {
 } from './types.js';
 
 export interface ScanOptions {
-  /** Additional, user-authored checks to run alongside (or instead of) built-ins. */
   checks?: Check[];
-  /** Replace the built-in check set entirely with `checks`. */
   replaceChecks?: boolean;
-  /** Custom logger. Defaults to a stderr logger; pass `silentLogger` to silence. */
   logger?: Logger;
-  /** Baselined fingerprints (overrides loading from `config.baseline`). */
   baseline?: Set<string>;
 }
 
-/**
- * Run a security scan against a target and resolve to a {@link ScanReport}.
- *
- * ```ts
- * import { scan } from '@red_official/pentry';
- *
- * const report = await scan({ target: 'http://localhost:3000' });
- * report.assert(); // throws if anything at/above failOn was found
- * ```
- */
 export async function scan(config: PentryConfig, options: ScanOptions = {}): Promise<ScanReport> {
   const resolved = resolveConfig(config);
   const logger = options.logger ?? createLogger();
@@ -47,8 +33,7 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
       `(concurrency ${resolved.concurrency})…`,
   );
 
-  // Run checks concurrently (capped), but keep results in check order so output
-  // is deterministic regardless of which check finishes first.
+  // Results stay in check order no matter which check finishes first.
   const perCheck: Finding[][] = new Array(checks.length).fill(null).map(() => []);
   await runWithConcurrency(checks, resolved.concurrency, async (check, index) => {
     logger.debug(`running check: ${check.id}`);
@@ -68,7 +53,6 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
   return new ScanReport(filtered, resolved, checks, { baseline });
 }
 
-/** Lower-level entry point that returns the raw report; mirrors `scan`. */
 export class Scanner {
   constructor(
     private readonly config: PentryConfig,
@@ -92,12 +76,10 @@ function selectChecks(config: ResolvedConfig, options: ScanOptions): Check[] {
     const deny = new Set(config.exclude);
     checks = checks.filter((c) => !deny.has(c.id));
   }
-  // A check disabled via `overrides[id].enabled = false` is dropped too.
   checks = checks.filter((c) => config.overrides[c.id]?.enabled !== false);
   return checks;
 }
 
-/** Remap finding severities per `overrides[checkId].severity`. */
 function applyOverrides(findings: Finding[], config: ResolvedConfig): Finding[] {
   return findings.map((f) => {
     const severity = config.overrides[f.checkId]?.severity;
@@ -137,12 +119,11 @@ function applyIgnores(
 ): Finding[] {
   if (ignore.length === 0) return findings;
 
-  // An ignore rule with an `expires` date in the past no longer applies.
   const active = ignore.filter((rule) => {
     if (!rule.expires) return true;
     const ts = Date.parse(rule.expires);
     if (Number.isNaN(ts)) {
-      logger.warn(`ignore rule has invalid expires date "${rule.expires}" — treating as active`);
+      logger.warn(`ignore rule has invalid expires date "${rule.expires}"; treating as active`);
       return true;
     }
     const live = ts >= now.getTime();
@@ -159,7 +140,6 @@ function matchesIgnore(finding: Finding, rule: IgnoreRule): boolean {
   return false;
 }
 
-/** Run `worker` over `items` with at most `limit` in flight. */
 async function runWithConcurrency<T>(
   items: T[],
   limit: number,

@@ -1,19 +1,3 @@
-/**
- * Custom matchers for Vitest and Jest.
- *
- * Both runners accept the same `expect.extend` shape, so these work in either:
- *
- * ```ts
- * import { expect } from 'vitest';
- * import { pentryMatchers } from '@red_official/pentry/matchers';
- *
- * expect.extend(pentryMatchers);
- *
- * const report = await scan({ target: 'http://localhost:3000' });
- * expect(report).toBeSecure();
- * expect(report).toHaveNoFindingsAbove('high');
- * ```
- */
 import type { ScanReport } from './report.js';
 import type { Severity } from './types.js';
 import { SEVERITY_ORDER } from './types.js';
@@ -23,12 +7,7 @@ interface MatcherResult {
   message: () => string;
 }
 
-/**
- * The matcher set. Each returns the `{ pass, message }` object both Vitest and
- * Jest expect. We avoid importing either runner so this stays dependency-free.
- */
 export const pentryMatchers = {
-  /** Passes when the report has no new findings at or above its `failOn` severity. */
   toBeSecure(received: ScanReport): MatcherResult {
     assertReport(received, 'toBeSecure');
     const pass = received.ok;
@@ -41,7 +20,6 @@ export const pentryMatchers = {
     };
   },
 
-  /** Passes when no new finding is at or above `severity`. */
   toHaveNoFindingsAbove(received: ScanReport, severity: Severity): MatcherResult {
     assertReport(received, 'toHaveNoFindingsAbove');
     const threshold = SEVERITY_ORDER[severity];

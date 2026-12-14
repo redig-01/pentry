@@ -1,12 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Detects GraphQL endpoints with introspection enabled in what is presumably a
- * production deployment. Introspection hands an attacker the full schema (every
- * type, query, and mutation), dramatically easing attack discovery. Pentry
- * sends a minimal, read-only introspection query to common endpoints (plus any
- * configured route containing "graphql") and only flags a genuine schema reply.
- */
 const CANDIDATE_PATHS = ['/graphql', '/api/graphql', '/v1/graphql'];
 const INTROSPECTION_QUERY = JSON.stringify({ query: '{__schema{queryType{name}}}' });
 
@@ -35,7 +28,6 @@ export const graphqlIntrospectionCheck: Check = {
         continue;
       }
 
-      // A real, introspectable GraphQL endpoint echoes the schema query type.
       const looksLikeSchema =
         /__schema/.test(res.body) && /queryType/.test(res.body) && /"name"/.test(res.body);
       if (res.status === 200 && looksLikeSchema) {

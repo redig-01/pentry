@@ -5,15 +5,8 @@ import type {
   HttpResponse,
   ResolvedConfig,
 } from '../types.js';
+import { FETCH_FORBIDDEN_METHODS, rawRequest } from './raw.js';
 
-/**
- * HTTP client built on the global `fetch` (Node 18+). Every response is
- * normalized and paired with an {@link Evidence} object so findings can carry
- * reproducible proof.
- *
- * It is deliberately thin: no retries, no following of unexpected redirects by
- * default (we want to observe the raw security posture of each endpoint).
- */
 export class FetchHttpClient implements HttpClient {
   constructor(private readonly config: ResolvedConfig) {}
 
@@ -43,26 +36,10 @@ export class FetchHttpClient implements HttpClient {
       if (this.config.auth.cookie) headers['cookie'] = this.config.auth.cookie;
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeout);
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method,
-        headers,
-        body: options.body,
-        redirect: 'manual',
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-
-    const responseHeaders = headersToObject(response.headers);
-    const setCookies = extractSetCookies(response.headers);
-    const rawBody = await safeReadBody(response);
-    const body = rawBody.slice(0, this.config.maxBodyCapture);
+    // fetch throws on TRACE/TRACK/CONNECT.
+    const { status, responseHeaders, setCookies, body } = FETCH_FORBIDDEN_METHODS.has(method)
+      ? await this.sendRaw(url, method, headers, options.body)
+      : await this.sendFetch(url, method, headers, options.body);
 
     const evidence: Evidence = {
       request: {
@@ -72,20 +49,72 @@ export class FetchHttpClient implements HttpClient {
         body: options.body,
       },
       response: {
-        status: response.status,
+        status,
         headers: responseHeaders,
         bodySnippet: body ? body.slice(0, Math.min(body.length, 512)) : undefined,
       },
     };
 
+    return { status, headers: responseHeaders, setCookies, body, evidence };
+  }
+
+  private async sendFetch(
+    url: string,
+    method: string,
+    headers: Record<string, string>,
+    body: string | undefined,
+  ): Promise<SentResponse> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.config.timeout);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers,
+        body,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    const rawBody = await safeReadBody(response);
     return {
       status: response.status,
-      headers: responseHeaders,
-      setCookies,
-      body,
-      evidence,
+      responseHeaders: headersToObject(response.headers),
+      setCookies: extractSetCookies(response.headers),
+      body: rawBody.slice(0, this.config.maxBodyCapture),
     };
   }
+
+  private async sendRaw(
+    url: string,
+    method: string,
+    headers: Record<string, string>,
+    body: string | undefined,
+  ): Promise<SentResponse> {
+    const res = await rawRequest(
+      url,
+      method,
+      headers,
+      body,
+      this.config.timeout,
+      this.config.maxBodyCapture,
+    );
+    return {
+      status: res.status,
+      responseHeaders: res.headers,
+      setCookies: res.setCookies,
+      body: res.body,
+    };
+  }
+}
+
+interface SentResponse {
+  status: number;
+  responseHeaders: Record<string, string>;
+  setCookies: string[];
+  body: string;
 }
 
 function lowerKeys(input: Record<string, string>): Record<string, string> {
@@ -102,11 +131,7 @@ function headersToObject(headers: Headers): Record<string, string> {
   return out;
 }
 
-/**
- * Pull individual Set-Cookie values. `Headers.get('set-cookie')` flattens
- * multiple cookies into one comma-joined string, which is ambiguous, so we use
- * the undici-specific `getSetCookie()` when available and fall back gracefully.
- */
+// headers.get('set-cookie') joins multiple cookies with commas, which is ambiguous.
 function extractSetCookies(headers: Headers): string[] {
   const anyHeaders = headers as Headers & { getSetCookie?: () => string[] };
   if (typeof anyHeaders.getSetCookie === 'function') {

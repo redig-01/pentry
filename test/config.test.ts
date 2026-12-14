@@ -11,6 +11,9 @@ describe('isLocalHost', () => {
       '192.168.0.5',
       '172.16.4.4',
       '::1',
+      'fd12:3456::1',
+      'fe80::1',
+      '[fc00::1]',
       'myapp.test',
     ]) {
       expect(isLocalHost(host)).toBe(true);
@@ -18,7 +21,17 @@ describe('isLocalHost', () => {
   });
 
   it('rejects public addresses', () => {
-    for (const host of ['example.com', '8.8.8.8', '172.15.0.1', 'api.github.com']) {
+    for (const host of [
+      'example.com',
+      '8.8.8.8',
+      '172.15.0.1',
+      'api.github.com',
+      'fdic.gov',
+      'fd-prod.example.com',
+      'fcbarcelona.com',
+      'fe80.example.com',
+      '2001:4860:4860::8888',
+    ]) {
       expect(isLocalHost(host)).toBe(false);
     }
   });
@@ -50,6 +63,13 @@ describe('resolveConfig', () => {
     expect(cfg.failOn).toBe('medium');
     expect(cfg.timeout).toBe(10_000);
     expect(cfg.allowExternal).toBe(false);
+  });
+
+  it('falls back to defaults for non-numeric concurrency and timeout', () => {
+    const cfg = resolveConfig({ target: 'http://localhost:3000', concurrency: NaN, timeout: NaN });
+    expect(cfg.concurrency).toBe(6);
+    expect(cfg.timeout).toBe(10_000);
+    expect(resolveConfig({ target: 'http://localhost', concurrency: 0 }).concurrency).toBe(1);
   });
 
   it('rejects non-http protocols', () => {

@@ -13,24 +13,11 @@ interface ExpressApp {
   stack?: Layer[];
 }
 
-/**
- * Discover routes from an Express application instance. Handles directly-defined
- * routes and best-effort recovery of mounted-router prefixes.
- *
- * ```ts
- * import { discoverExpressRoutes } from '@red_official/pentry';
- * const routes = discoverExpressRoutes(app);
- * await scan({ target: `http://localhost:${port}`, routes });
- * ```
- *
- * Mount-prefix recovery relies on Express's internal regexps and is best-effort;
- * if a prefix can't be parsed the sub-routes are still discovered without it.
- */
 export function discoverExpressRoutes(app: ExpressApp): RouteSpec[] {
   const stack = app?._router?.stack ?? app?.router?.stack ?? app?.stack;
   if (!Array.isArray(stack)) {
     throw new Error(
-      'discoverExpressRoutes: could not find the Express router stack — pass your Express `app`.',
+      'discoverExpressRoutes: could not find the Express router stack. Pass your Express `app`.',
     );
   }
   const out: RouteSpec[] = [];
@@ -62,11 +49,10 @@ function walk(stack: Layer[], prefix: string, out: RouteSpec[]): void {
   }
 }
 
-/** Recover a mounted router's path prefix from its regexp (best effort). */
 function extractMount(layer: Layer): string {
   const re = layer.regexp;
   if (!re || re.fast_slash || !re.source) return '';
-  // e.g. "^\\/api\\/?(?=\\/|$)" → "/api"
+  // "^\\/api\\/?(?=\\/|$)" -> "/api"
   const m = re.source.match(/^\^\\\/(.+?)\\\/\?\(\?=/);
   if (!m || !m[1]) return '';
   return `/${m[1].replace(/\\(.)/g, '$1')}`;

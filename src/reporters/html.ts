@@ -10,11 +10,6 @@ const SEVERITY_COLOR: Record<Severity, string> = {
   info: '#7a7a7a',
 };
 
-/**
- * Self-contained HTML report (inline CSS, no external assets) for sharing a scan
- * outside the terminal. Everything is escaped; nothing from the target is
- * rendered as live markup.
- */
 export function htmlReporter(report: ScanReport, summary: SeveritySummary): string {
   const sorted = [...report.findings].sort(
     (a, b) => SEVERITY_ORDER[b.severity] - SEVERITY_ORDER[a.severity],

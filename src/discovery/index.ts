@@ -5,10 +5,6 @@ import { discoverOpenApiRoutes } from './openapi.js';
 export { discoverExpressRoutes } from './express.js';
 export { discoverOpenApiRoutes } from './openapi.js';
 
-/**
- * Auto-detect the input type and discover routes. Accepts an Express `app` or an
- * OpenAPI/Swagger document. For anything else, call the specific adapter.
- */
 export function discoverRoutes(input: unknown): RouteSpec[] {
   if (input && typeof input === 'object') {
     const obj = input as Record<string, unknown>;

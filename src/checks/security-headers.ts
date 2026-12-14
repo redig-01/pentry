@@ -7,11 +7,8 @@ interface HeaderRule {
   description: string;
   remediation: string;
   references: string[];
-  /** Only evaluate over HTTPS (e.g. HSTS is meaningless on plain HTTP). */
   httpsOnly?: boolean;
-  /** If present, the header value must match this to be considered correct. */
   expect?: RegExp;
-  /** A header that, if present, satisfies this rule instead. */
   satisfiedBy?: string;
 }
 
@@ -58,7 +55,7 @@ const RULES: HeaderRule[] = [
     header: 'x-frame-options',
     title: 'No clickjacking protection (X-Frame-Options / frame-ancestors)',
     severity: 'medium',
-    satisfiedBy: 'content-security-policy', // frame-ancestors in CSP also counts (checked below)
+    satisfiedBy: 'content-security-policy',
     description:
       'Neither X-Frame-Options nor a CSP "frame-ancestors" directive was found. The page can be ' +
       'embedded in a malicious frame and used for clickjacking.',
@@ -116,7 +113,6 @@ export const securityHeadersCheck: Check = {
 
       const value = res.headers[rule.header];
 
-      // Special case: a CSP with frame-ancestors satisfies clickjacking protection.
       if (rule.header === 'x-frame-options' && !value) {
         const csp = res.headers['content-security-policy'];
         if (csp && /frame-ancestors/i.test(csp)) continue;

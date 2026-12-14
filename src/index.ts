@@ -1,10 +1,3 @@
-/**
- * Pentry — security tests for your web app, in your test suite.
- *
- * Public API surface. Import `scan` for the common case; the rest is here for
- * advanced use (custom checks, custom reporters, direct config handling).
- */
-
 export { scan, Scanner, silentLogger } from './scanner.js';
 export type { ScanOptions } from './scanner.js';
 

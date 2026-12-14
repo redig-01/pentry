@@ -13,10 +13,6 @@ import { securityHeadersCheck } from './security-headers.js';
 import { subresourceIntegrityCheck } from './subresource-integrity.js';
 import { transportSecurityCheck } from './transport-security.js';
 
-/**
- * Built-in checks, in a sensible default run order (passive/low-risk first).
- * Add new checks here to ship them with Pentry.
- */
 export const builtInChecks: Check[] = [
   securityHeadersCheck,
   cookiesCheck,
@@ -49,7 +45,6 @@ export {
   transportSecurityCheck,
 };
 
-/** Look up a built-in check by ID. */
 export function getCheck(id: string): Check | undefined {
   return builtInChecks.find((check) => check.id === id);
 }

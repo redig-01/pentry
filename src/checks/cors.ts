@@ -2,12 +2,6 @@ import type { Check, CheckContext, Finding } from '../types.js';
 
 const PROBE_ORIGIN = 'https://pentry-cors-probe.example';
 
-/**
- * Detects dangerous CORS configurations by sending a crafted Origin header and
- * observing how the server reflects it. The high-severity case — reflecting an
- * arbitrary origin *with credentials* — lets any website read authenticated
- * responses on behalf of a logged-in user.
- */
 export const corsCheck: Check = {
   id: 'cors',
   title: 'CORS misconfiguration',
@@ -42,7 +36,7 @@ export const corsCheck: Check = {
               `The server reflected an attacker-controlled Origin (${PROBE_ORIGIN}) in ` +
               'Access-Control-Allow-Origin while also setting Access-Control-Allow-Credentials: true. ' +
               'Any website can read authenticated responses from this endpoint on behalf of a ' +
-              'logged-in victim, fully bypassing the same-origin policy.',
+              'logged-in victim, bypassing the same-origin policy.',
             remediation:
               'Never reflect the Origin header when credentials are allowed. Validate the Origin ' +
               'against a strict allowlist and echo only known-good origins.',
@@ -70,8 +64,8 @@ export const corsCheck: Check = {
             evidence: res.evidence,
           }),
         );
+        // Browsers reject this combination, but it usually means the policy is misunderstood.
       } else if (wildcard && withCredentials) {
-        // Browsers reject "*" with credentials, but it signals a misunderstanding worth flagging.
         findings.push(
           ctx.finding({
             key: `${route.path}:wildcard-credentialed`,

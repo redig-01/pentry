@@ -10,21 +10,21 @@ Pentry can be configured three ways, in increasing precedence:
 
 All options live on the `PentryConfig` object.
 
-| Option           | Type                            | Default      | Description                                                   |
-| ---------------- | ------------------------------- | ------------ | ------------------------------------------------------------- |
-| `target`         | `string`                        | — (required) | Base URL of the app under test, e.g. `http://localhost:3000`. |
-| `routes`         | `Array<string \| RouteSpec>`    | `['/']`      | Paths to probe. The base path `/` is always included.         |
-| `checks`         | `string[]`                      | all          | Allowlist of check IDs to run.                                |
-| `exclude`        | `string[]`                      | `[]`         | Check IDs to skip (applied after `checks`).                   |
-| `ignore`         | `Array<string \| IgnoreRule>`   | `[]`         | Findings to suppress (strings or rich rules, see below).      |
-| `overrides`      | `Record<string, CheckOverride>` | `{}`         | Per-check severity remap / enable-disable.                    |
-| `baseline`       | `string`                        | —            | Path to a baseline file; only _new_ findings fail.            |
-| `failOn`         | `Severity`                      | `'medium'`   | Lowest severity that fails an assertion / exits non-zero.     |
-| `allowExternal`  | `boolean`                       | `false`      | Permit non-local targets. You must be authorized.             |
-| `timeout`        | `number`                        | `10000`      | Per-request timeout in milliseconds.                          |
-| `concurrency`    | `number`                        | `6`          | Max checks to run in parallel (kept gentle on dev servers).   |
-| `auth`           | `AuthConfig`                    | —            | Credentials attached to authenticated requests.               |
-| `maxBodyCapture` | `number`                        | `65536`      | Max bytes of a response body to read/keep as evidence.        |
+| Option           | Type                            | Default    | Description                                                   |
+| ---------------- | ------------------------------- | ---------- | ------------------------------------------------------------- |
+| `target`         | `string`                        | (required) | Base URL of the app under test, e.g. `http://localhost:3000`. |
+| `routes`         | `Array<string \| RouteSpec>`    | `['/']`    | Paths to probe. The base path `/` is always included.         |
+| `checks`         | `string[]`                      | all        | Allowlist of check IDs to run.                                |
+| `exclude`        | `string[]`                      | `[]`       | Check IDs to skip (applied after `checks`).                   |
+| `ignore`         | `Array<string \| IgnoreRule>`   | `[]`       | Findings to suppress (strings or rich rules, see below).      |
+| `overrides`      | `Record<string, CheckOverride>` | `{}`       | Per-check severity remap / enable-disable.                    |
+| `baseline`       | `string`                        | none       | Path to a baseline file; only _new_ findings fail.            |
+| `failOn`         | `Severity`                      | `'medium'` | Lowest severity that fails an assertion / exits non-zero.     |
+| `allowExternal`  | `boolean`                       | `false`    | Permit non-local targets. You must be authorized.             |
+| `timeout`        | `number`                        | `10000`    | Per-request timeout in milliseconds.                          |
+| `concurrency`    | `number`                        | `6`        | Max checks to run in parallel.                                |
+| `auth`           | `AuthConfig`                    | none       | Credentials attached to authenticated requests.               |
+| `maxBodyCapture` | `number`                        | `65536`    | Max bytes of a response body to read/keep as evidence.        |
 
 ### `RouteSpec`
 
@@ -32,7 +32,7 @@ All options live on the `PentryConfig` object.
 interface RouteSpec {
   path: string; // '/api/users'
   method?: string; // defaults to 'GET'
-  protected?: boolean; // expected to require auth — verified by the access-control check
+  protected?: boolean; // expected to require auth; verified by the access-control check
 }
 ```
 
@@ -120,16 +120,15 @@ or a whole check ID:
 }
 ```
 
-The rich form documents _why_ and can expire — after `expires`, the suppression
-lapses and the finding resurfaces, so dismissals don't become permanent blind
-spots:
+The rich form records _why_ and can expire. After `expires`, the suppression
+lapses and the finding comes back, so dismissals aren't permanent:
 
 ```json
 {
   "ignore": [
     {
       "check": "info-disclosure",
-      "reason": "Server banner removed at the LB — ticket SEC-42",
+      "reason": "Server banner removed at the LB (ticket SEC-42)",
       "expires": "2026-09-01"
     }
   ]
@@ -148,8 +147,20 @@ pentry scan http://localhost:3000 --baseline pentry-baseline.json
 ```
 
 Baselined findings are still reported (marked `(baseline)`), but don't count
-toward `failOn`. Commit the baseline file and shrink it as you fix issues. See
-[getting-started](./getting-started.md) for the adoption workflow.
+toward `failOn`. Commit the baseline file and shrink it as you fix issues.
+
+## Non-local targets
+
+Pentry refuses any target that isn't loopback, private, or a `.localhost` /
+`.local` / `.test` name. To scan your own staging or production host, opt in:
+
+```bash
+npx pentry scan https://staging.myapp.com --allow-external
+```
+
+```ts
+await scan({ target: 'https://staging.myapp.com', allowExternal: true });
+```
 
 ## CLI flags
 

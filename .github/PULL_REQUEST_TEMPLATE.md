@@ -22,6 +22,6 @@
 
 - [ ] Findings carry reproducible `evidence`
 - [ ] The check is non-destructive
-- [ ] False-positive story (describe below)
+- [ ] False-positive handling (describe below)
 
-<!-- How does this check avoid crying wolf? -->
+<!-- What benign cases could look like a finding, and how does the check avoid them? -->

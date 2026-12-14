@@ -1,14 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Detects two classes of accidental exposure:
- *  - directory listing (auto-index) enabled, revealing file structure;
- *  - a small, high-signal set of sensitive files served directly
- *    (`/.env`, `/.git/config`).
- *
- * Each finding is content-verified (not just a 200) so this stays
- * false-positive-free — a generic 200 or SPA catch-all won't trip it.
- */
 const SENSITIVE_FILES: Array<{ path: string; signature: RegExp; what: string }> = [
   { path: '/.env', signature: /^[A-Z0-9_]+=.+/m, what: 'environment file (.env)' },
   { path: '/.git/config', signature: /\[core\]/, what: 'Git repository config (.git/config)' },
@@ -25,7 +16,6 @@ export const exposedResourcesCheck: Check = {
   async run(ctx: CheckContext): Promise<Finding[]> {
     const findings: Finding[] = [];
 
-    // Directory listing on the base path.
     const root = await ctx.http.get('/');
     if (LISTING_SIGNATURE.test(root.body)) {
       findings.push(
@@ -45,9 +35,9 @@ export const exposedResourcesCheck: Check = {
       );
     }
 
-    // Sensitive files.
     for (const file of SENSITIVE_FILES) {
       const res = await ctx.http.get(file.path);
+      // Match content, not just status, so SPA catch-all routes don't trigger this.
       if (res.status === 200 && file.signature.test(res.body)) {
         findings.push(
           ctx.finding({

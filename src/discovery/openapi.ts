@@ -8,18 +8,6 @@ interface OpenApiDoc {
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
 
-/**
- * Derive routes from an OpenAPI / Swagger document. Path templates like
- * `/users/{id}` are turned into concrete URLs (`/users/1`) so they can actually
- * be requested. Framework-agnostic — works with any spec you can `import` or
- * fetch.
- *
- * ```ts
- * import spec from './openapi.json' assert { type: 'json' };
- * const routes = discoverOpenApiRoutes(spec);
- * await scan({ target: 'http://localhost:3000', routes });
- * ```
- */
 export function discoverOpenApiRoutes(spec: OpenApiDoc): RouteSpec[] {
   const paths = spec?.paths ?? {};
   const out: RouteSpec[] = [];
@@ -34,8 +22,10 @@ export function discoverOpenApiRoutes(spec: OpenApiDoc): RouteSpec[] {
   return out;
 }
 
-/** Replace `{param}` and `:param` templates with a sample value. */
 function concretize(path: string): string {
-  const replaced = path.replace(/\{[^}]+\}/g, '1').replace(/:[^/]+/g, '1');
+  const replaced = path
+    .replace(/\{[^}]+\}/g, '1')
+    // Only a leading colon marks a param, so /items:batchGet is kept as is.
+    .replace(/(^|\/):[^/]+/g, (_, slash: string) => `${slash}1`);
   return replaced.startsWith('/') ? replaced : `/${replaced}`;
 }

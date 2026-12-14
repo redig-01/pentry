@@ -2,6 +2,7 @@ import type { Finding, ResolvedConfig, SeveritySummary } from '../types.js';
 
 export interface JsonReport {
   tool: 'pentry';
+  // Bump when the shape changes.
   version: number;
   target: string;
   summary: SeveritySummary;
@@ -9,7 +10,6 @@ export interface JsonReport {
   findings: Finding[];
 }
 
-/** Machine-readable JSON report (stable shape; bump `version` on changes). */
 export function jsonReporter(
   findings: Finding[],
   config: ResolvedConfig,

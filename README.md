@@ -6,11 +6,11 @@
 
 **Catch web security regressions in your Node.js tests and CI.**
 
-[Quick start](#quick-start) Ã‚Â· [Demo](#demo) Ã‚Â· [Checks](./docs/checks.md) Ã‚Â· [API](./docs/api.md) Ã‚Â· [CI](./docs/ci-integration.md)
+[Quick start](#quick-start) Â· [Demo](#demo) Â· [Checks](./docs/checks.md) Â· [API](./docs/api.md) Â· [CI](./docs/ci-integration.md)
 
 <img src="./docs/demo.svg" width="860" alt="Abbreviated CLI output. Pentry flags a missing HttpOnly cookie attribute on port 4000 and finds no cookie issues on the hardened app on port 4001.">
 
-[Node.js 18+](./package.json) Ã‚Â· [Zero runtime dependencies](https://www.npmjs.com/package/@red_official/pentry) Ã‚Â· [MIT](./LICENSE)
+[Node.js 18+](./package.json) Â· [Zero runtime dependencies](https://www.npmjs.com/package/@red_official/pentry) Â· [MIT](./LICENSE)
 
 </div>
 
@@ -67,14 +67,23 @@ For larger apps, [discover routes](./docs/api.md) from Express or an OpenAPI doc
 
 ## Demo
 
-The preview shows an abbreviated cookie report. The session cookie on port 4000
-is missing `HttpOnly`. After the fix, the same check passes on port 4001.
+The terminal preview shows one cookie finding from the demo app on port 4000
+and a clean cookie check on the hardened version on port 4001. Output is abridged.
 
-To check cookies on your own local app, run
+In the [full benchmark](./docs/benchmarks.md),
+Pentry found all 21 planted issues across eight routes and flagged none of the
+safe decoys. The hardened version returned zero findings. These results describe
+this fixture only.
+
+To reproduce the comparison, run the benchmark from a local checkout.
 
 ```bash
-npx @red_official/pentry scan http://localhost:3000 --only cookies
+npm ci
+npm run bench
 ```
+
+See the [demo app](./examples/vulnerable-app) to try each version separately.
+Keep the vulnerable server local.
 
 ## What Pentry checks
 
@@ -113,4 +122,4 @@ Pentry defaults to local targets. Only enable `allowExternal` for systems you
 own or have permission to test. Automated checks cover common regressions and
 leave application-specific risks for manual review.
 
-[Security policy](./SECURITY.md) Ã‚Â· [Contributing](./CONTRIBUTING.md) Ã‚Â· [License](./LICENSE)
+[Security policy](./SECURITY.md) Â· [Contributing](./CONTRIBUTING.md) Â· [License](./LICENSE)

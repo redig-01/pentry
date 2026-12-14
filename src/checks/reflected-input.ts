@@ -1,17 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Reflected-input / potential XSS check.
- *
- * Pentry sends a unique, benign marker containing HTML-significant characters
- * (`<`, `>`, `"`) in a query parameter, then inspects HTML responses. If the
- * marker comes back **unencoded** inside an HTML body, the endpoint reflects
- * user input without output encoding — the precondition for reflected XSS.
- *
- * The payload never executes script; it only detects whether dangerous
- * characters survive intact. That keeps the probe safe to run against your own
- * app while still catching the real vulnerability class.
- */
 const MARKER = 'pentryXSS9z3';
 const PAYLOAD = `${MARKER}<svg/onload>"`;
 const ENCODED_FORMS = [`${MARKER}&lt;`, `${MARKER}%3C`, `${MARKER}\\u003c`];

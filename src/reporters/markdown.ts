@@ -10,11 +10,6 @@ const SEVERITY_EMOJI: Record<Severity, string> = {
   info: '⬜',
 };
 
-/**
- * Markdown report, suitable for pasting into a PR comment or a job summary
- * (e.g. `$GITHUB_STEP_SUMMARY`). Groups findings by severity and folds details
- * into `<details>` blocks so long reports stay scannable.
- */
 export function markdownReporter(report: ScanReport, summary: SeveritySummary): string {
   const lines: string[] = [];
   lines.push(`## Pentry security report`);

@@ -6,7 +6,6 @@ interface CookieFlagRule {
   severity: Severity;
   description: string;
   remediation: string;
-  /** Only relevant over HTTPS (e.g. the Secure flag). */
   httpsOnly?: boolean;
 }
 
@@ -102,11 +101,6 @@ export const cookiesCheck: Check = {
   },
 };
 
-/**
- * Validate the `__Host-` / `__Secure-` cookie prefixes. Browsers only enforce
- * these when the attributes match, so a misconfigured prefix is a security
- * mistake worth flagging. Returns a problem description or null.
- */
 function checkCookiePrefix(name: string, cookie: string): string | null {
   const secure = /;\s*secure/i.test(cookie);
   if (name.startsWith('__Host-')) {

@@ -1,11 +1,6 @@
 name: Demo GIF
 
-# Renders docs/demo.gif from demo.tape using VHS on a GitHub runner and commits
-# it back. Fully automated: runs whenever the tape/example changes, or on demand
-# via the "Run workflow" button. No local tooling required.
-#
-# VHS + its deps (ttyd, ffmpeg) are installed directly via apt/release binaries
-# rather than charmbracelet/vhs-action, whose bundled ffmpeg install is flaky.
+# Installs VHS manually; charmbracelet/vhs-action's ffmpeg install was unreliable.
 
 on:
   workflow_dispatch:
@@ -13,7 +8,7 @@ on:
     branches: [main]
     paths:
       - 'demo.tape'
-      - 'examples/basic/server.mjs'
+      - 'examples/vulnerable-app/**'
       - '.github/workflows/demo.yml'
 
 permissions:
@@ -34,11 +29,9 @@ jobs:
           set -euxo pipefail
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg
-          # ttyd (static binary)
           sudo curl -fsSL https://github.com/tsl0922/ttyd/releases/latest/download/ttyd.x86_64 \
             -o /usr/local/bin/ttyd
           sudo chmod +x /usr/local/bin/ttyd
-          # vhs (charm apt repo)
           sudo mkdir -p /etc/apt/keyrings
           curl -fsSL https://repo.charm.sh/apt/gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/charm.gpg
           echo "deb [signed-by=/etc/apt/keyrings/charm.gpg] https://repo.charm.sh/apt/ * *" \
@@ -47,17 +40,18 @@ jobs:
           sudo apt-get install -y vhs
           vhs --version && ttyd --version && ffmpeg -version | head -1
 
-      # Install the published CLI so the tape can call `pentry`.
-      - run: npm install -g @red_official/pentry
+      - run: npm ci && npm run build && npm install -g .
       - run: pentry --version
 
-      # Start the intentionally-vulnerable demo app on :4000.
-      - name: Start demo app
+      - name: Start demo app (vulnerable on :4000, hardened on :4001)
         run: |
-          node examples/basic/server.mjs &
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:4000 >/dev/null && break
-            sleep 1
+          node examples/vulnerable-app/server.mjs &
+          PORT=4001 node examples/vulnerable-app/server.mjs --hardened &
+          for port in 4000 4001; do
+            for i in $(seq 1 30); do
+              curl -sf "http://localhost:$port" >/dev/null && break
+              sleep 1
+            done
           done
 
       - name: Render GIF

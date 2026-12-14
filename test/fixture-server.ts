@@ -8,7 +8,6 @@ export interface Fixture {
   close: () => Promise<void>;
 }
 
-/** Spin up a throwaway HTTP server on a random port for a single test. */
 export async function startFixture(handler: Handler): Promise<Fixture> {
   const server: Server = createServer(handler);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

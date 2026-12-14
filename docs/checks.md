@@ -8,7 +8,7 @@ whether it's passive or active, and how to fix the findings it raises.
 
 ---
 
-## `security-headers` — Security headers
+## `security-headers`: Security headers
 
 **Passive.** Fetches `/` and verifies standard hardening response headers.
 
@@ -19,27 +19,33 @@ whether it's passive or active, and how to fix the findings it raises.
 | Missing/invalid X-Content-Type-Options                               | low      |
 | No clickjacking protection (X-Frame-Options / CSP `frame-ancestors`) | medium   |
 | Missing Referrer-Policy                                              | low      |
+| Missing Permissions-Policy                                           | low      |
+| Missing Cross-Origin-Opener-Policy                                   | low      |
 
 **Fix:** Set the headers at your app or reverse proxy. In Express, libraries like
-`helmet` set sane defaults. HSTS findings only appear over HTTPS.
+`helmet` set reasonable defaults. HSTS findings only appear over HTTPS.
 
 ---
 
-## `cookies` — Cookie security flags
+## `cookies`: Cookie security flags
 
-**Passive.** Inspects every `Set-Cookie` on `/` for the three protective flags.
+**Passive.** Inspects every `Set-Cookie` on `/` for the protective flags and for
+correct use of cookie name prefixes.
 
-| Finding                              | Severity |
-| ------------------------------------ | -------- |
-| Cookie missing `HttpOnly`            | medium   |
-| Cookie missing `Secure` (HTTPS only) | medium   |
-| Cookie missing `SameSite`            | low      |
+| Finding                                             | Severity |
+| --------------------------------------------------- | -------- |
+| Cookie missing `HttpOnly`                           | medium   |
+| Cookie missing `Secure` (HTTPS only)                | medium   |
+| Cookie missing `SameSite`                           | low      |
+| `__Host-` / `__Secure-` prefix requirements not met | medium   |
 
-**Fix:** Set `HttpOnly; Secure; SameSite=Lax` on session/auth cookies.
+**Fix:** Set `HttpOnly; Secure; SameSite=Lax` on session/auth cookies. `__Host-`
+cookies also need `Secure`, `Path=/`, and no `Domain`; `__Secure-` cookies need
+`Secure`.
 
 ---
 
-## `info-disclosure` — Information disclosure
+## `info-disclosure`: Information disclosure
 
 **Passive.** Flags response headers that reveal your stack and version.
 
@@ -52,7 +58,7 @@ whether it's passive or active, and how to fix the findings it raises.
 
 ---
 
-## `cors` — CORS misconfiguration
+## `cors`: CORS misconfiguration
 
 **Active.** Sends a crafted `Origin` header to each route and inspects how the
 server reflects it.
@@ -68,7 +74,7 @@ allowlist and only echo known-good origins.
 
 ---
 
-## `http-methods` — Dangerous HTTP methods
+## `http-methods`: Dangerous HTTP methods
 
 **Active.** Sends `TRACE`/`TRACK` requests to `/`.
 
@@ -80,7 +86,7 @@ allowlist and only echo known-good origins.
 
 ---
 
-## `access-control` — Broken access control
+## `access-control`: Broken access control
 
 **Active.** For each route you mark `protected: true`, sends an **unauthenticated**
 request and flags any success response (i.e. not `401`/`403`/redirect).
@@ -89,14 +95,14 @@ request and flags any success response (i.e. not `401`/`403`/redirect).
 | -------------------------------------- | -------- |
 | Protected route reachable without auth | high     |
 
-This check only runs when you declare protected routes, which keeps it
-false-positive-free: you assert "this needs auth," and Pentry verifies it.
+This check only runs on routes you declare as protected, so it doesn't guess:
+you state "this needs auth" and Pentry verifies it.
 
 **Fix:** Enforce authentication/authorization server-side before returning data.
 
 ---
 
-## `reflected-input` — Reflected input (potential XSS)
+## `reflected-input`: Reflected input (potential XSS)
 
 **Active.** Injects a unique, benign marker containing HTML metacharacters into a
 query parameter and checks whether it's reflected **unencoded** into an HTML
@@ -106,7 +112,7 @@ response.
 | --------------------------------------- | -------- |
 | Reflected input without output encoding | high     |
 
-The marker never executes script — it only detects whether dangerous characters
+The marker never executes script. It only detects whether dangerous characters
 survive intact, which is the precondition for reflected XSS.
 
 **Fix:** Context-aware output encoding for all user input rendered into HTML.
@@ -114,7 +120,7 @@ Prefer auto-escaping templates plus a strict CSP as defense in depth.
 
 ---
 
-## `cache-control` — Sensitive response caching
+## `cache-control`: Sensitive response caching
 
 **Passive.** Flags responses that look sensitive (JSON, or anything that sets a
 cookie) but are cacheable (no `no-store`/`private`, or an explicit `public`/`max-age`).
@@ -127,7 +133,7 @@ cookie) but are cacheable (no `no-store`/`private`, or an explicit `public`/`max
 
 ---
 
-## `subresource-integrity` — Subresource Integrity
+## `subresource-integrity`: Subresource Integrity
 
 **Passive.** Flags cross-origin `<script>`/`<link rel=stylesheet>` loaded without
 an `integrity` hash. Same-origin resources are ignored.
@@ -140,7 +146,7 @@ an `integrity` hash. Same-origin resources are ignored.
 
 ---
 
-## `transport-security` — Transport security
+## `transport-security`: Transport security
 
 **Active.** Detects mixed content (an HTTPS page loading `http://` resources) and
 missing HTTP→HTTPS redirects (the redirect check is skipped for localhost).
@@ -154,7 +160,7 @@ missing HTTP→HTTPS redirects (the redirect check is skipped for localhost).
 
 ---
 
-## `error-disclosure` — Verbose error disclosure
+## `error-disclosure`: Verbose error disclosure
 
 **Active.** Pokes routes with input that commonly triggers errors and looks for
 high-signal stack-trace markers (Node, Python, Java, PHP, Ruby, .NET).
@@ -167,7 +173,7 @@ high-signal stack-trace markers (Node, Python, Java, PHP, Ruby, .NET).
 
 ---
 
-## `exposed-resources` — Exposed resources
+## `exposed-resources`: Exposed resources
 
 **Active.** Detects directory listing (auto-index) and a small, content-verified
 set of sensitive files served directly (`/.env`, `/.git/config`).
@@ -181,7 +187,7 @@ set of sensitive files served directly (`/.env`, `/.git/config`).
 
 ---
 
-## `graphql-introspection` — GraphQL introspection
+## `graphql-introspection`: GraphQL introspection
 
 **Active.** Sends a minimal introspection query to common GraphQL endpoints and
 flags any that return their schema.

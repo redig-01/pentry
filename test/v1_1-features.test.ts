@@ -12,7 +12,6 @@ afterEach(async () => {
   fixture = undefined;
 });
 
-/** A server that triggers several security-header findings. */
 async function bareServer() {
   fixture = await startFixture((_req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain' });
@@ -123,7 +122,6 @@ describe('matchers', () => {
       { target: url, checks: ['security-headers'] },
       { logger: silentLogger },
     );
-    // security-headers emits low/medium findings, nothing critical
     expect(pentryMatchers.toHaveNoFindingsAbove(report, 'critical').pass).toBe(true);
   });
 });

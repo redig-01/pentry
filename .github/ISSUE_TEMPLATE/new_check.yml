@@ -26,10 +26,10 @@ body:
   - type: textarea
     id: false-positives
     attributes:
-      label: False-positive story
+      label: False positives
       description: |
-        This is the bar for new checks. How do we keep this from crying wolf?
-        What benign cases look like a finding, and how does the check avoid them?
+        Required for new checks. What benign cases look like a finding, and how
+        does the check avoid flagging them?
     validations:
       required: true
   - type: textarea

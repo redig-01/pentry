@@ -13,7 +13,7 @@ import type { PentryConfig, Severity } from './types.js';
 const VERSION = '1.1.0';
 
 const HELP = `
-${colors.bold('Pentry')} — security tests for your web app.
+${colors.bold('Pentry')}: security tests for your web app.
 
 ${colors.bold('Usage')}
   pentry scan <target> [options]
@@ -93,14 +93,12 @@ function list(value: string | boolean | undefined): string[] | undefined {
     .filter(Boolean);
 }
 
-/** Resolve file config from --config or auto-discovery. */
 async function resolveFileConfig(configFlag: unknown): Promise<Partial<PentryConfig>> {
   if (typeof configFlag === 'string') return loadConfigFile(configFlag);
   const discovered = findConfigFile();
   return discovered ? loadConfigFile(discovered) : {};
 }
 
-/** Merge file config + CLI flags into a PentryConfig. */
 function buildConfig(
   target: string,
   fileConfig: Partial<PentryConfig>,
@@ -141,7 +139,6 @@ async function runBaseline(
   const config = buildConfig(target, fileConfig, flags);
   const report = await scan(config, { logger: silentLogger });
   const outPath = typeof flags.output === 'string' ? flags.output : DEFAULT_BASELINE_PATH;
-  // Date is only used to stamp the file; acceptable in the CLI runtime.
   writeBaseline(outPath, createBaseline(report, new Date().toISOString()));
   process.stdout.write(
     `${colors.green('✓')} Wrote baseline with ${report.findings.length} finding(s) to ${outPath}.\n` +
@@ -150,7 +147,6 @@ async function runBaseline(
   return 0;
 }
 
-/** Re-scan on an interval until interrupted. Always uses the console format. */
 async function runWatch(
   config: PentryConfig,
   flags: Record<string, string | boolean>,
@@ -158,7 +154,7 @@ async function runWatch(
   const intervalMs = flags.interval ? Math.max(1000, Number(flags.interval)) : 5000;
   const logger = createLogger({ quiet: true });
   for (;;) {
-    process.stdout.write('\x1Bc'); // clear screen
+    process.stdout.write('\x1Bc');
     try {
       const report = await scan(config, { logger });
       process.stdout.write(`${report.format('console')}\n`);
@@ -167,7 +163,7 @@ async function runWatch(
       process.stdout.write(`${colors.red('✗ scan failed:')} ${message}\n`);
     }
     process.stdout.write(
-      colors.dim(`\nWatching — re-scanning every ${intervalMs}ms. Press Ctrl+C to stop.\n`),
+      colors.dim(`\nWatching: re-scanning every ${intervalMs}ms. Press Ctrl+C to stop.\n`),
     );
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
@@ -196,7 +192,6 @@ async function main(argv: string[]): Promise<number> {
     return runBaseline(target, fileConfig, flags);
   }
 
-  // `pentry scan <target>` or `pentry <target>`.
   const args = command === 'scan' ? positional.slice(1) : positional;
   const target = args[0] ?? fileConfig.target;
   if (!target) return missingTarget();
@@ -222,7 +217,6 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(`${output}\n`);
   }
 
-  // Non-zero exit when new findings meet the fail threshold — this gates CI.
   return report.ok ? 0 : 1;
 }
 

@@ -132,3 +132,35 @@ describe('reflected-input check', () => {
     expect(report.findings).toHaveLength(0);
   });
 });
+
+describe('http-methods check', () => {
+  const scanMethods = (url: string) =>
+    scan({ target: url, checks: ['http-methods'] }, { logger: silentLogger });
+
+  it('flags TRACE when the server echoes the request', async () => {
+    fixture = await startFixture((req, res) => {
+      if (req.method === 'TRACE') {
+        res.writeHead(200, { 'content-type': 'message/http' });
+        const lines = Object.entries(req.headers).map(([k, v]) => `${k}: ${String(v)}`);
+        res.end(`TRACE ${req.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n`);
+        return;
+      }
+      res.writeHead(405);
+      res.end();
+    });
+
+    const report = await scanMethods(fixture.url);
+    expect(report.findings.map((f) => f.title)).toEqual([
+      'HTTP TRACE method enabled (Cross-Site Tracing)',
+    ]);
+    expect(report.findings[0]!.evidence?.request.method).toBe('TRACE');
+  });
+
+  it('ignores a catch-all that answers 200 to every method without echoing', async () => {
+    fixture = await startFixture((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<html>app</html>');
+    });
+    expect((await scanMethods(fixture.url)).findings).toHaveLength(0);
+  });
+});

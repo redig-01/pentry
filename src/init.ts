@@ -10,11 +10,6 @@ export interface InitResult {
 const CONFIG_FILENAME = 'pentry.config.json';
 const TEST_FILENAME = 'pentry.security.test.mjs';
 
-/**
- * Scaffold a starter Pentry setup: a config file and a security test wired to
- * the detected test runner. Never overwrites existing files — already-present
- * files are reported as skipped.
- */
 export function scaffoldInit(
   cwd: string = process.cwd(),
   target = 'http://localhost:3000',
@@ -52,7 +47,7 @@ function detectRunner(cwd: string): InitResult['runner'] {
     if (deps.vitest) return 'vitest';
     if (deps.jest) return 'jest';
   } catch {
-    // no package.json or unreadable — fall back to node:test
+    // No readable package.json.
   }
   return 'node';
 }
@@ -76,7 +71,6 @@ test('app has no security regressions', async () => {
 });
 `;
   }
-  // vitest and jest share the same globals here.
   const importLine = runner === 'vitest' ? "import { test } from 'vitest';\n" : '';
   return `${importLine}import { scan } from '@red_official/pentry';
 

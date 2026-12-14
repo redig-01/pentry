@@ -1,6 +1,5 @@
 import type { IgnoreRule, PentryConfig, ResolvedConfig, RouteSpec, Severity } from './types.js';
 
-/** Identity helper for config files: `export default defineConfig({ ... })`. */
 export function defineConfig(config: PentryConfig): PentryConfig {
   return config;
 }
@@ -13,12 +12,6 @@ const DEFAULTS = {
   maxBodyCapture: 64 * 1024,
 };
 
-/**
- * Thrown when a scan would target a host the user hasn't authorized. Pentry is
- * a tool you point at your *own* app; attacking third-party hosts without
- * permission is both unethical and, in most places, illegal. The default-deny
- * gate makes "only test what you own" the path of least resistance.
- */
 export class UnauthorizedTargetError extends Error {
   constructor(host: string) {
     super(
@@ -30,7 +23,6 @@ export class UnauthorizedTargetError extends Error {
   }
 }
 
-/** Apply defaults and normalize user config into a {@link ResolvedConfig}. */
 export function resolveConfig(config: PentryConfig): ResolvedConfig {
   if (!config.target) {
     throw new Error('Pentry: `target` is required (e.g. "http://localhost:3000").');
@@ -65,18 +57,19 @@ export function resolveConfig(config: PentryConfig): ResolvedConfig {
     baseline: config.baseline,
     failOn: config.failOn ?? DEFAULTS.failOn,
     allowExternal,
-    timeout: config.timeout ?? DEFAULTS.timeout,
-    concurrency: Math.max(1, config.concurrency ?? DEFAULTS.concurrency),
+    timeout: positiveInt(config.timeout, DEFAULTS.timeout),
+    concurrency: positiveInt(config.concurrency, DEFAULTS.concurrency),
     auth: config.auth,
     maxBodyCapture: config.maxBodyCapture ?? DEFAULTS.maxBodyCapture,
   };
 }
 
-/**
- * Normalize ignore entries. A bare string is treated as matching either a
- * fingerprint or a check ID (preserving the original simple behavior); object
- * rules are passed through.
- */
+// NaN here used to make the scanner run zero checks and report a clean scan.
+function positiveInt(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(1, Math.floor(value));
+}
+
 function normalizeIgnore(ignore: Array<string | IgnoreRule> = []): IgnoreRule[] {
   return ignore.map((entry) =>
     typeof entry === 'string' ? { fingerprint: entry, check: entry } : entry,
@@ -85,7 +78,6 @@ function normalizeIgnore(ignore: Array<string | IgnoreRule> = []): IgnoreRule[] 
 
 function normalizeRoutes(routes: Array<string | RouteSpec> = []): Required<RouteSpec>[] {
   const specs = routes.map((route) => (typeof route === 'string' ? { path: route } : route));
-  // Always include the base path so passive header checks have something to hit.
   if (!specs.some((r) => r.path === '/')) specs.unshift({ path: '/' });
 
   const seen = new Set<string>();
@@ -101,10 +93,6 @@ function normalizeRoutes(routes: Array<string | RouteSpec> = []): Required<Route
   return out;
 }
 
-/**
- * Returns true for loopback and RFC1918 private addresses, plus `localhost` and
- * the `*.localhost` / `*.local` / `*.test` development TLDs.
- */
 export function isLocalHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
@@ -112,19 +100,18 @@ export function isLocalHost(hostname: string): boolean {
   if (host.endsWith('.local') || host.endsWith('.test')) return true;
   if (host === '::1' || host === '0.0.0.0') return true;
 
-  // IPv4 ranges
   const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 127) return true; // 127.0.0.0/8 loopback
-    if (a === 10) return true; // 10.0.0.0/8
-    if (a === 192 && b === 168) return true; // 192.168.0.0/16
-    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-    if (a === 169 && b === 254) return true; // link-local
+    if (a === 127) return true;
+    if (a === 10) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
   }
 
-  // IPv6 unique-local / link-local
-  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) return true;
+  // IPv6 literals only, so hostnames like fdic.gov don't count as local.
+  if (host.includes(':') && /^(f[cd][0-9a-f]{0,2}|fe[89ab][0-9a-f]?):/.test(host)) return true;
 
   return false;
 }

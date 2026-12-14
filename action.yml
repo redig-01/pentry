@@ -1,6 +1,6 @@
 name: 'Pentry — Security tests for your app'
-description: 'Pen-test your running app in CI — OWASP-style checks that fail the build, with evidence and a fix.'
-author: 'Swacky1'
+description: 'Run OWASP-style security checks against your running app in CI. Fails the build on findings, with evidence and a fix for each.'
+author: 'redig-01'
 branding:
   icon: 'shield'
   color: 'red'
@@ -42,8 +42,7 @@ runs:
   using: composite
   steps:
     - shell: bash
-      # Inputs are passed via env (not interpolated into the command) to avoid
-      # shell injection, and assembled into an argv array.
+      # Inputs go through env, not ${{ }} in the script, to avoid shell injection.
       env:
         PENTRY_VERSION: ${{ inputs.version }}
         TARGET: ${{ inputs.target }}

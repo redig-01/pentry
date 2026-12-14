@@ -1,11 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Flags cross-origin `<script>` and stylesheet `<link>` tags that lack a
- * Subresource Integrity (`integrity`) attribute. Without SRI, a compromised CDN
- * can serve malicious code that your page will execute. Same-origin resources
- * are ignored — SRI is about third-party origins.
- */
 export const subresourceIntegrityCheck: Check = {
   id: 'subresource-integrity',
   title: 'Subresource Integrity',
@@ -44,18 +38,16 @@ export const subresourceIntegrityCheck: Check = {
   },
 };
 
-/** Return cross-origin script/link URLs that have no `integrity` attribute. */
 function findUnprotected(html: string, origin: string): string[] {
   const tags = html.match(/<(?:script|link)\b[^>]*>/gi) ?? [];
   const out: string[] = [];
   for (const tag of tags) {
     if (/\bintegrity\s*=/i.test(tag)) continue;
-    // Stylesheet links only (ignore <link rel="icon">, preconnect, etc.).
     if (/^<link/i.test(tag) && !/rel\s*=\s*["']?stylesheet/i.test(tag)) continue;
     const srcMatch = tag.match(/(?:src|href)\s*=\s*["']([^"']+)["']/i);
     const url = srcMatch?.[1];
-    if (!url || !/^https?:\/\//i.test(url)) continue; // only absolute, cross-origin
-    if (url.startsWith(origin)) continue; // same origin → SRI not required
+    if (!url || !/^https?:\/\//i.test(url)) continue;
+    if (url.startsWith(origin)) continue;
     out.push(url);
   }
   return [...new Set(out)].slice(0, 10);

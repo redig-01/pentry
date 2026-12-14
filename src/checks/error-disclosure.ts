@@ -1,12 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Detects verbose error pages that leak stack traces / internals. Pentry pokes
- * each route with input that commonly trips unhandled errors (a non-existent
- * sub-path and a malformed query value) and looks for high-signal stack-trace
- * markers across common stacks. To stay false-positive-free it only fires on
- * those distinctive multi-token signatures, never on the word "error" alone.
- */
 const SIGNATURES: Array<{ stack: string; pattern: RegExp }> = [
   { stack: 'Node.js', pattern: /\bat\s+[\w.<>]+\s+\(.*:\d+:\d+\)/ },
   { stack: 'Node.js', pattern: /\/node_modules\/.*:\d+:\d+/ },

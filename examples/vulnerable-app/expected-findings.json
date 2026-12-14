@@ -1,0 +1,110 @@
+{
+  "description": "Findings Pentry should report against server.mjs in vulnerable mode. Hardened mode should report none.",
+  "findings": [
+    {
+      "check": "security-headers",
+      "severity": "medium",
+      "title": "Missing Content-Security-Policy header"
+    },
+    {
+      "check": "security-headers",
+      "severity": "low",
+      "title": "Missing or invalid X-Content-Type-Options header"
+    },
+    {
+      "check": "security-headers",
+      "severity": "medium",
+      "title": "No clickjacking protection (X-Frame-Options / frame-ancestors)"
+    },
+    {
+      "check": "security-headers",
+      "severity": "low",
+      "title": "Missing Referrer-Policy header"
+    },
+    {
+      "check": "security-headers",
+      "severity": "low",
+      "title": "Missing Permissions-Policy header"
+    },
+    {
+      "check": "security-headers",
+      "severity": "low",
+      "title": "Missing Cross-Origin-Opener-Policy header"
+    },
+    {
+      "check": "cookies",
+      "severity": "medium",
+      "title": "Cookie missing HttpOnly flag (session)"
+    },
+    {
+      "check": "cookies",
+      "severity": "low",
+      "title": "Cookie missing SameSite attribute (session)"
+    },
+    {
+      "check": "cookies",
+      "severity": "medium",
+      "title": "Cookie prefix requirements not met (__Host-prefs)"
+    },
+    {
+      "check": "cache-control",
+      "severity": "low",
+      "title": "Sensitive response is cacheable: /api/me"
+    },
+    {
+      "check": "info-disclosure",
+      "severity": "low",
+      "title": "Server header leaks software version"
+    },
+    {
+      "check": "info-disclosure",
+      "severity": "info",
+      "title": "Framework fingerprint via x-powered-by"
+    },
+    {
+      "check": "subresource-integrity",
+      "severity": "low",
+      "title": "Cross-origin resource loaded without Subresource Integrity"
+    },
+    {
+      "check": "cors",
+      "severity": "critical",
+      "title": "CORS reflects arbitrary origin with credentials"
+    },
+    {
+      "check": "http-methods",
+      "severity": "medium",
+      "title": "HTTP TRACE method enabled (Cross-Site Tracing)"
+    },
+    {
+      "check": "access-control",
+      "severity": "high",
+      "title": "Protected route reachable without authentication: /api/admin"
+    },
+    {
+      "check": "reflected-input",
+      "severity": "high",
+      "title": "Reflected input without output encoding: /search"
+    },
+    {
+      "check": "error-disclosure",
+      "severity": "medium",
+      "title": "Stack trace disclosed in error response (/api/items)"
+    },
+    {
+      "check": "exposed-resources",
+      "severity": "high",
+      "title": "Sensitive file exposed: /.env"
+    },
+    {
+      "check": "exposed-resources",
+      "severity": "high",
+      "title": "Sensitive file exposed: /.git/config"
+    },
+    {
+      "check": "graphql-introspection",
+      "severity": "medium",
+      "title": "GraphQL introspection enabled: /graphql"
+    }
+  ]
+}

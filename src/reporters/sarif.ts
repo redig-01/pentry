@@ -1,10 +1,5 @@
 import type { Finding, ResolvedConfig, Severity } from '../types.js';
 
-/**
- * SARIF 2.1.0 output. GitHub's code-scanning feature ingests SARIF, so this
- * lets Pentry findings show up directly in the Security tab and as PR
- * annotations when uploaded via `github/codeql-action/upload-sarif`.
- */
 export function sarifReporter(findings: Finding[], config: ResolvedConfig): string {
   const rulesById = new Map<string, ReturnType<typeof toRule>>();
   for (const f of findings) {
@@ -58,7 +53,6 @@ function toResult(f: Finding, config: ResolvedConfig) {
   };
 }
 
-/** SARIF only has error/warning/note/none, so collapse our five severities. */
 function sarifLevel(severity: Severity): 'error' | 'warning' | 'note' {
   if (severity === 'critical' || severity === 'high') return 'error';
   if (severity === 'medium' || severity === 'low') return 'warning';

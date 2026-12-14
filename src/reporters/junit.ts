@@ -1,10 +1,5 @@
 import type { Check, Finding, ResolvedConfig } from '../types.js';
 
-/**
- * JUnit XML output. Most CI systems (GitLab, Jenkins, CircleCI, Azure DevOps)
- * render JUnit reports natively, so this surfaces each check as a "test" and
- * each finding as a failure in the CI test UI.
- */
 export function junitReporter(
   findings: Finding[],
   config: ResolvedConfig,

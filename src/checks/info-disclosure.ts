@@ -1,10 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Flags response headers that leak implementation details (server software and
- * versions, framework fingerprints). On their own these are low severity, but
- * they hand attackers a precise version to match against known CVEs.
- */
 export const infoDisclosureCheck: Check = {
   id: 'info-disclosure',
   title: 'Information disclosure',

@@ -76,7 +76,6 @@ describe('baseline file round-trip', () => {
       config: { target: 'http://localhost:3000' } as ResolvedConfig,
       findings: [{ fingerprint: 'a' }, { fingerprint: 'b' }, { fingerprint: 'a' }],
     };
-    // createBaseline only reads .config.target and .findings[].fingerprint
     writeBaseline(path, createBaseline(fakeReport as never, '2026-01-01T00:00:00Z'));
     const loaded = loadBaseline(path);
     expect([...loaded].sort()).toEqual(['a', 'b']);

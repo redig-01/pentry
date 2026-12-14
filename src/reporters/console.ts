@@ -11,7 +11,6 @@ const SEVERITY_LABEL: Record<Severity, string> = {
   info: colors.gray('INFO'),
 };
 
-/** Pretty, human-readable report for terminals. */
 export function consoleReporter(report: ScanReport, summary: SeveritySummary): string {
   const { config, findings } = report;
   const lines: string[] = [];
@@ -31,7 +30,6 @@ export function consoleReporter(report: ScanReport, summary: SeveritySummary): s
 
   let currentSeverity: Severity | null = null;
   for (const f of sorted) {
-    // Group header whenever the severity changes (sorted high → low).
     if (f.severity !== currentSeverity) {
       currentSeverity = f.severity;
       const count = sorted.filter((x) => x.severity === currentSeverity).length;
@@ -86,7 +84,6 @@ function summaryLine(summary: SeveritySummary): string {
   return present.length ? present.join(colors.gray(' · ')) : colors.green('clean');
 }
 
-/** Word-wrap `text` to the terminal width, indenting continuation lines. */
 function wrapText(text: string, indent: number): string {
   const width = Math.max(40, 100 - indent);
   const words = text.split(/\s+/);

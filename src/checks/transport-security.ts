@@ -1,13 +1,6 @@
 import { isLocalHost } from '../config.js';
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Transport-layer checks:
- *  - mixed content: an HTTPS page referencing `http://` subresources, which
- *    browsers may block or which weakens the page's security guarantees;
- *  - no HTTP→HTTPS redirect for a plain-HTTP origin (skipped for localhost,
- *    where serving HTTP is normal and a redirect would be noise).
- */
 export const transportSecurityCheck: Check = {
   id: 'transport-security',
   title: 'Transport security',
@@ -44,7 +37,6 @@ export const transportSecurityCheck: Check = {
         }
       }
     } else if (!isLocalHost(ctx.baseUrl.hostname)) {
-      // Plain HTTP on a non-local host: it should redirect to HTTPS.
       const redirectsToHttps =
         res.status >= 300 &&
         res.status < 400 &&
@@ -74,7 +66,6 @@ export const transportSecurityCheck: Check = {
   },
 };
 
-/** Find http:// references in src/href attributes of an HTML body. */
 function findInsecureRefs(html: string): string[] {
   const matches = html.match(/(?:src|href)\s*=\s*["']http:\/\/[^"']+["']/gi) ?? [];
   return matches.slice(0, 5).map((m) => m.replace(/^(?:src|href)\s*=\s*["']|["']$/gi, ''));

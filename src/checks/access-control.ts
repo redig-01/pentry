@@ -1,17 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Broken access control check.
- *
- * For every route the user marked as `protected: true`, Pentry sends a request
- * *without* credentials. If the endpoint answers with success instead of
- * 401/403, it is serving protected data to anonymous callers — the #1 item on
- * the OWASP Top 10.
- *
- * This only runs when protected routes are declared, which keeps it free of
- * false positives: the user is asserting "this should require auth", and Pentry
- * verifies that assertion.
- */
 export const accessControlCheck: Check = {
   id: 'access-control',
   title: 'Broken access control',

@@ -1,18 +1,12 @@
 name: Release
 
-# Publishes to npm with provenance when a version tag (vX.Y.Z) is pushed.
-# Security model:
-#   - Runs only on tag pushes from this repo (not on PRs / forks).
-#   - Uses a GitHub Environment ("release") so the publish can require manual
-#     approval before the NPM_TOKEN is ever exposed to a job.
-#   - Least-privilege permissions; id-token:write only for npm provenance.
-#   - Verifies the tag matches package.json before publishing.
+# Publishes on vX.Y.Z tags. The "release" environment can require approval
+# before NPM_TOKEN is exposed.
 
 on:
   push:
     tags:
-      # Only full semver tags publish. Floating tags like `v1` (used for the
-      # GitHub Action) never trigger a publish.
+      # Floating tags like v1 (for the Action) don't publish.
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
@@ -22,8 +16,6 @@ jobs:
   publish:
     name: Publish to npm
     runs-on: ubuntu-latest
-    # Create this environment in repo Settings → Environments and add required
-    # reviewers to gate every publish behind a human approval.
     environment:
       name: release
       url: https://www.npmjs.com/package/@red_official/pentry
@@ -40,7 +32,6 @@ jobs:
 
       - run: npm ci
 
-      # Guard: the git tag must match the version in package.json.
       - name: Verify tag matches package.json
         run: |
           PKG_VERSION="v$(node -p "require('./package.json').version")"
@@ -54,8 +45,7 @@ jobs:
       - run: npm test
       - run: npm run build
 
-      # Skip publishing if this exact version is already on npm — makes re-runs
-      # (e.g. after moving a tag) idempotent instead of failing.
+      # Lets re-runs succeed when the version is already published.
       - name: Check if already published
         id: published
         run: |
@@ -63,13 +53,11 @@ jobs:
           VER=$(node -p "require('./package.json').version")
           if npm view "$NAME@$VER" version >/dev/null 2>&1; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "$NAME@$VER is already on npm — skipping publish."
+            echo "$NAME@$VER is already on npm; skipping publish."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Publishes with provenance. Requires an NPM_TOKEN (Automation token)
-      # stored as a secret on the "release" environment or the repository.
       - if: steps.published.outputs.skip == 'false'
         run: npm publish --provenance --access public
         env:

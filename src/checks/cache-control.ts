@@ -1,12 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Flags responses that look sensitive (JSON payloads, or anything that sets a
- * cookie) but allow caching. Sensitive data lingering in a shared/browser cache
- * can be served to the wrong user. Precision-first: only fires when caching is
- * actually permissive (missing Cache-Control, or an explicit `public`/`max-age`
- * with no `no-store`/`private`).
- */
 export const cacheControlCheck: Check = {
   id: 'cache-control',
   title: 'Sensitive response caching',

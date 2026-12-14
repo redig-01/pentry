@@ -2,16 +2,11 @@ import type { Logger } from './types.js';
 import { colors } from './util/colors.js';
 
 export interface LoggerOptions {
-  /** Suppress everything except warnings/errors. */
   quiet?: boolean;
-  /** Emit debug output. */
   verbose?: boolean;
 }
 
-/**
- * Default logger. Writes human output to stderr so that stdout can be reserved
- * for machine-readable report output (JSON/SARIF) when piping.
- */
+// Logs go to stderr so `--format json > out.json` stays clean.
 export function createLogger(options: LoggerOptions = {}): Logger {
   const { quiet = false, verbose = false } = options;
   return {
@@ -27,7 +22,6 @@ export function createLogger(options: LoggerOptions = {}): Logger {
   };
 }
 
-/** A logger that discards everything — handy for library use and tests. */
 export const silentLogger: Logger = {
   info() {},
   warn() {},

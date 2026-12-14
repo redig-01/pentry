@@ -1,4 +1,3 @@
-// Flat config (ESLint 9+/10). Replaces the legacy .eslintrc.json.
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
@@ -15,7 +14,6 @@ export default tseslint.config(
       sourceType: 'module',
     },
     rules: {
-      // TypeScript handles undefined-symbol checking; `no-undef` is noise here.
       'no-undef': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/explicit-module-boundary-types': 'off',
@@ -23,6 +21,17 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
+    },
+  },
+  {
+    files: ['bench/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        URL: 'readonly',
+        setTimeout: 'readonly',
+      },
     },
   },
 );

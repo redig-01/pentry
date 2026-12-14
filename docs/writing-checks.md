@@ -1,8 +1,8 @@
 # Writing custom checks
 
 A check is the unit of security testing in Pentry. Built-in checks are plain
-objects implementing the `Check` interface — yours look exactly the same and run
-right alongside them.
+objects implementing the `Check` interface. Custom checks have the same shape and
+run alongside them.
 
 ## The `Check` interface
 
@@ -88,15 +88,13 @@ Your `run` receives everything it needs:
 
 ## Guidelines for good checks
 
-These are the rules the built-in checks follow — they're what keep Pentry
-trustworthy:
+The built-in checks follow these rules:
 
 1. **Always attach evidence.** Every finding should carry the request/response
    that proves it (`evidence: res.evidence`). A finding a human can't verify is
    noise.
-2. **Prefer precision over coverage.** A check that occasionally cries wolf gets
-   the whole tool removed from CI. When unsure, raise a lower severity or don't
-   report.
+2. **Prefer precision over coverage.** False positives lead teams to ignore or
+   remove the tool. When unsure, use a lower severity or don't report.
 3. **Stay non-destructive.** Active checks may send crafted requests, but must
    never delete data, exhaust resources, or change state. No brute-forcing.
 4. **Make `key` unique.** Pass a `key` to `ctx.finding` that distinguishes
@@ -106,8 +104,6 @@ trustworthy:
 
 ## Publishing a check pack
 
-Custom checks are just objects, so you can publish a package that exports an
-array of them and let others import and pass them to `scan`. If you build
-something broadly useful, consider contributing it back — see the
-[check-authoring guide](./internal/check-authoring.md) for the internal
-conventions built-in checks follow.
+Custom checks are plain objects, so you can publish a package that exports an
+array of them for others to pass to `scan`. To get a check into Pentry
+itself, see [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-built-in-check).

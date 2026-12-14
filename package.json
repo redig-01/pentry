@@ -1,7 +1,7 @@
 {
   "name": "@red_official/pentry",
   "version": "1.1.0",
-  "description": "Security tests for your web app, in your test suite. Like Jest, but it pen-tests. Zero dependencies.",
+  "description": "Security tests for your web app that run in your test suite and CI. Zero runtime dependencies.",
   "keywords": [
     "security",
     "pentest",
@@ -12,16 +12,22 @@
     "security-testing",
     "vulnerability",
     "ci",
-    "testing"
+    "testing",
+    "xss",
+    "cors",
+    "sarif",
+    "vitest",
+    "jest",
+    "github-actions"
   ],
   "license": "MIT",
   "author": "",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Swacky1/pentry.git"
+    "url": "git+https://github.com/redig-01/pentry.git"
   },
-  "homepage": "https://github.com/Swacky1/pentry#readme",
-  "bugs": "https://github.com/Swacky1/pentry/issues",
+  "homepage": "https://github.com/redig-01/pentry#readme",
+  "bugs": "https://github.com/redig-01/pentry/issues",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -58,7 +64,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "bench": "npm run build && node bench/run.mjs"
   },
   "engines": {
     "node": ">=18"

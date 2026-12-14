@@ -1,12 +1,3 @@
-/**
- * Tiny zero-dependency ANSI color helper.
- *
- * Respects the `NO_COLOR` convention (https://no-color.org) and disables itself
- * when stdout is not a TTY (e.g. piped to a file or CI log without color
- * support). Keeping this in-house avoids a runtime dependency — a deliberate
- * choice for a security tool where every transitive package is attack surface.
- */
-
 const enabled =
   !process.env.NO_COLOR &&
   process.env.TERM !== 'dumb' &&

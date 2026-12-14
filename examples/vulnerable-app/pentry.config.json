@@ -1,0 +1,14 @@
+{
+  "target": "http://localhost:4000",
+  "routes": [
+    "/",
+    "/search",
+    "/profile",
+    "/api/me",
+    "/api/public",
+    "/api/items",
+    { "path": "/api/admin", "protected": true },
+    { "path": "/api/account", "protected": true }
+  ],
+  "failOn": "high"
+}

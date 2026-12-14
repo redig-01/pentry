@@ -1,10 +1,8 @@
 import type { Check, CheckContext, Finding } from '../types.js';
 
-/**
- * Checks for risky HTTP methods. The headline issue is TRACE being enabled,
- * which enables Cross-Site Tracing (XST) — a way to read otherwise-protected
- * headers/cookies. This is an active check: it sends a single TRACE request.
- */
+const MARKER_HEADER = 'x-pentry-trace';
+const MARKER = 'pentry-trace-7f3a';
+
 export const httpMethodsCheck: Check = {
   id: 'http-methods',
   title: 'Dangerous HTTP methods',
@@ -17,22 +15,27 @@ export const httpMethodsCheck: Check = {
     for (const method of ['TRACE', 'TRACK']) {
       let res;
       try {
-        res = await ctx.http.request({ method, path: '/' });
-      } catch {
-        continue; // method not supported by client/runtime — nothing to report
+        res = await ctx.http.request({
+          method,
+          path: '/',
+          headers: { [MARKER_HEADER]: MARKER },
+        });
+      } catch (error) {
+        ctx.log.debug(`http-methods: ${method} request failed: ${String(error)}`);
+        continue;
       }
 
-      // A 2xx response that echoes the request body/headers indicates TRACE is live.
-      if (res.status >= 200 && res.status < 300) {
+      // Require the echo: catch-all handlers return 200 for any method.
+      if (res.status >= 200 && res.status < 300 && res.body.includes(MARKER)) {
         findings.push(
           ctx.finding({
             key: method,
             title: `HTTP ${method} method enabled (Cross-Site Tracing)`,
             severity: 'medium',
             description:
-              `The server responded ${res.status} to an HTTP ${method} request. TRACE/TRACK echo ` +
-              'the request back to the client and can be abused (Cross-Site Tracing) to steal ' +
-              'headers and cookies that are otherwise inaccessible to scripts.',
+              `The server answered an HTTP ${method} request with ${res.status} and echoed the ` +
+              'request headers back in the body. That echo can be abused (Cross-Site Tracing) ' +
+              'to read headers and cookies that are otherwise inaccessible to scripts.',
             remediation: `Disable the ${method} method at your web server or reverse proxy.`,
             references: ['https://owasp.org/www-community/attacks/Cross_Site_Tracing'],
             target: res.evidence.request.url,
