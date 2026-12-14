@@ -4,9 +4,17 @@ node_modules/
 # Build output
 dist/
 *.tsbuildinfo
+/red_official-pentry-*.tgz
+
+# Local tool caches
+.eslintcache
+.prettier-cache
+.vite/
+.vitest/
 
 # Test / coverage
 coverage/
+.nyc_output/
 
 # Logs
 *.log
@@ -14,6 +22,9 @@ npm-debug.log*
 
 # Editor / OS
 .DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
 .idea/
 .vscode/*
 !.vscode/extensions.json
@@ -26,4 +37,10 @@ npm-debug.log*
 # Pentry output artifacts
 *.sarif
 pentry-report.json
+pentry-report.html
+pentry-report.md
+pentry-report.xml
+pentry-junit.xml
+
+# Local documentation
 /docs/internal
