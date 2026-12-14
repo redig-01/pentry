@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/pentry-mark.svg" width="96" alt="Pentry">
+<img src="https://raw.githubusercontent.com/redig-01/pentry/main/docs/pentry-mark.svg" width="96" alt="Pentry">
 
 # Pentry
 
@@ -14,7 +14,7 @@
 
 [Quick start](#quick-start) &middot; [Demo](#demo) &middot; [Checks](./docs/checks.md) &middot; [API](./docs/api.md) &middot; [CI](./docs/ci-integration.md)
 
-<img src="./docs/demo.svg" width="860" alt="Abbreviated CLI output. Pentry flags a missing HttpOnly cookie attribute on port 4000 and finds no cookie issues on the hardened app on port 4001.">
+<img src="https://raw.githubusercontent.com/redig-01/pentry/main/docs/demo.svg" width="860" alt="Abbreviated CLI output. Pentry flags a missing HttpOnly cookie attribute on port 4000 and finds no cookie issues on the hardened app on port 4001.">
 
 </div>
 
@@ -74,7 +74,7 @@ For larger apps, [discover routes](./docs/api.md) from Express or an OpenAPI doc
 Watch Pentry scan the same local app twice. The first run finds 21 issues.
 The second runs against the hardened version on port 4001 and finds none.
 
-[![Terminal recording of Pentry scanning the demo app before and after fixes](./docs/demo.gif)](./docs/demo.gif)
+[![Terminal recording of Pentry scanning the demo app before and after fixes](https://raw.githubusercontent.com/redig-01/pentry/main/docs/demo.gif)](./docs/demo.gif)
 
 [Open the full-size recording](./docs/demo.gif) &middot; [View the demo app](./examples/vulnerable-app) &middot; [Read the benchmark](./docs/benchmarks.md)
 

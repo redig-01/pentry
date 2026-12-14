@@ -1,0 +1,24 @@
+{
+  "name": "pentry",
+  "version": "1.1.2",
+  "private": true,
+  "description": "Command-line launcher for @red_official/pentry",
+  "license": "MIT",
+  "bin": {
+    "pentry": "cli.cjs"
+  },
+  "files": [
+    "cli.cjs"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/redig-01/pentry.git",
+    "directory": "distribution/short-name"
+  },
+  "dependencies": {
+    "@red_official/pentry": "1.1.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

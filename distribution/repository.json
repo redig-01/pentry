@@ -1,0 +1,25 @@
+{
+  "description": "Security regression tests for Node.js apps. Run Pentry with Vitest, Jest or GitHub Actions. Zero runtime dependencies.",
+  "topics": [
+    "security-testing",
+    "nodejs",
+    "typescript",
+    "dast",
+    "owasp",
+    "appsec",
+    "web-security",
+    "github-actions",
+    "devsecops",
+    "vitest",
+    "jest",
+    "api-security",
+    "security-automation",
+    "sarif",
+    "ci-cd",
+    "security-tools",
+    "express",
+    "openapi",
+    "security-headers",
+    "security"
+  ]
+}
