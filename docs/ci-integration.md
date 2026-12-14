@@ -32,7 +32,40 @@ jobs:
 ```
 
 Action inputs: `target` (required), `fail-on`, `routes`, `format`, `output`,
-`config`, `baseline`, `version`.
+`config`, `baseline`, `summary`, `comment`, `github-token`, `version`.
+
+### Job summary and PR comment
+
+The action adds the Markdown report to the job summary by default (`summary:
+false` turns it off). To also get it as a pull request comment, set `comment:
+true` and give the job permission to write it:
+
+```yaml
+jobs:
+  pentry:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # ...start your app...
+      - uses: redig-01/pentry@v1
+        with:
+          target: http://localhost:3000
+          comment: true
+```
+
+The comment is updated in place on later runs instead of piling up, one comment
+per target. It's skipped on non-PR events. Pull requests from forks get a
+read-only token, so there the comment fails with a warning and the scan result
+still stands. Both features need `@red_official/pentry` 1.1.2 or later.
+
+Outside the action, `--summary <file>` appends the same Markdown report to any
+file while the main report still goes to stdout or `--output`:
+
+```yaml
+- run: npx @red_official/pentry scan http://localhost:3000 --summary "$GITHUB_STEP_SUMMARY"
+```
 
 ### Or call the CLI directly
 

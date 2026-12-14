@@ -48,6 +48,7 @@ export type {
   PentryConfig,
   ResolvedConfig,
   RouteSpec,
+  ResolvedRoute,
   AuthConfig,
   CheckOverride,
   IgnoreRule,

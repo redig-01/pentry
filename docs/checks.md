@@ -10,7 +10,11 @@ whether it's passive or active, and how to fix the findings it raises.
 
 ## `security-headers`: Security headers
 
-**Passive.** Fetches `/` and verifies standard hardening response headers.
+**Passive.** Checks the response of every configured route. `/` is held to all
+rules. Other routes count only when they return 2xx, and the document headers
+(CSP, clickjacking protection, Referrer-Policy, Permissions-Policy, COOP) are
+only required on HTML responses, so a JSON API isn't flagged for a missing CSP.
+A header missing on several routes is one finding that lists them.
 
 | Finding                                                              | Severity |
 | -------------------------------------------------------------------- | -------- |
@@ -29,8 +33,9 @@ whether it's passive or active, and how to fix the findings it raises.
 
 ## `cookies`: Cookie security flags
 
-**Passive.** Inspects every `Set-Cookie` on `/` for the protective flags and for
-correct use of cookie name prefixes.
+**Passive.** Inspects every `Set-Cookie` on every configured route for the
+protective flags and for correct use of cookie name prefixes. Each cookie's
+problems are reported once, however many routes set it.
 
 | Finding                                             | Severity |
 | --------------------------------------------------- | -------- |
@@ -47,7 +52,8 @@ cookies also need `Secure`, `Path=/`, and no `Domain`; `__Secure-` cookies need
 
 ## `info-disclosure`: Information disclosure
 
-**Passive.** Flags response headers that reveal your stack and version.
+**Passive.** Flags response headers, on any configured route, that reveal your
+stack and version.
 
 | Finding                                         | Severity |
 | ----------------------------------------------- | -------- |
@@ -61,7 +67,8 @@ cookies also need `Secure`, `Path=/`, and no `Domain`; `__Secure-` cookies need
 ## `cors`: CORS misconfiguration
 
 **Active.** Sends a crafted `Origin` header to each route and inspects how the
-server reflects it.
+server reflects it. Non-GET routes are tested with a preflight (`OPTIONS` plus
+`Access-Control-Request-Method`), which never reaches the route's handler.
 
 | Finding                                        | Severity |
 | ---------------------------------------------- | -------- |
@@ -104,9 +111,15 @@ you state "this needs auth" and Pentry verifies it.
 
 ## `reflected-input`: Reflected input (potential XSS)
 
-**Active.** Injects a unique, benign marker containing HTML metacharacters into a
-query parameter and checks whether it's reflected **unencoded** into an HTML
-response.
+**Active.** Injects unique, benign markers containing HTML metacharacters and
+checks whether any is reflected **unencoded** into an HTML response. Each route
+gets two requests: one with its declared parameters (`params` on the route,
+filled in by OpenAPI discovery; `q` when there are none), then one with a list
+of common names (`search`, `name`, `id`, `message`, `redirect`, ...). The
+finding names the parameter that was reflected.
+
+GET routes are probed through the query string, and POST/PUT/PATCH routes
+through a form-encoded body. DELETE routes are skipped.
 
 | Finding                                 | Severity |
 | --------------------------------------- | -------- |
@@ -136,7 +149,8 @@ cookie) but are cacheable (no `no-store`/`private`, or an explicit `public`/`max
 ## `subresource-integrity`: Subresource Integrity
 
 **Passive.** Flags cross-origin `<script>`/`<link rel=stylesheet>` loaded without
-an `integrity` hash. Same-origin resources are ignored.
+an `integrity` hash on any configured HTML route. Same-origin resources are
+ignored, and each resource URL is reported once.
 
 | Finding                                        | Severity |
 | ---------------------------------------------- | -------- |
@@ -148,7 +162,8 @@ an `integrity` hash. Same-origin resources are ignored.
 
 ## `transport-security`: Transport security
 
-**Active.** Detects mixed content (an HTTPS page loading `http://` resources) and
+**Active.** Detects mixed content (an HTTPS page loading `http://` resources, on
+any configured route) and
 missing HTTP→HTTPS redirects (the redirect check is skipped for localhost).
 
 | Finding                                  | Severity |
@@ -162,8 +177,10 @@ missing HTTP→HTTPS redirects (the redirect check is skipped for localhost).
 
 ## `error-disclosure`: Verbose error disclosure
 
-**Active.** Pokes routes with input that commonly triggers errors and looks for
-high-signal stack-trace markers (Node, Python, Java, PHP, Ruby, .NET).
+**Active.** Sends each route input that commonly triggers errors (a missing
+sub-path, a malformed query value, and for POST/PUT/PATCH routes a truncated
+JSON body) and looks for stack-trace markers (Node, Python, Java, PHP, Ruby,
+.NET). Truncated JSON fails in the body parser, before a handler can act on it.
 
 | Finding                             | Severity |
 | ----------------------------------- | -------- |
@@ -175,7 +192,7 @@ high-signal stack-trace markers (Node, Python, Java, PHP, Ruby, .NET).
 
 ## `exposed-resources`: Exposed resources
 
-**Active.** Detects directory listing (auto-index) and a small, content-verified
+**Active.** Detects directory listing (auto-index) on any configured route, and a small, content-verified
 set of sensitive files served directly (`/.env`, `/.git/config`).
 
 | Finding                   | Severity |
@@ -199,6 +216,17 @@ flags any that return their schema.
 **Fix:** Disable introspection in production or gate it behind authentication.
 
 ---
+
+## What gets requested
+
+Each configured route is requested once with its declared method, no body and
+no credentials, and that response is shared by all the passive checks. Active
+checks add their own probes on top: GET requests for most, a preflight for CORS,
+and body probes for POST/PUT/PATCH routes as described above. Pentry never sends
+a crafted body or parameters to a DELETE route, but it does send the plain
+DELETE once (and `access-control` sends it again without credentials if the
+route is marked `protected`). If a route would do damage when called without
+credentials, fix that first or leave it out of `routes`.
 
 ## Selecting checks
 

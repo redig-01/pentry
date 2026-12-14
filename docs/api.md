@@ -110,6 +110,9 @@ discoverExpressRoutes(app): RouteSpec[];
 discoverOpenApiRoutes(spec): RouteSpec[];
 ```
 
+`discoverOpenApiRoutes` also sets each route's `params` from the spec's query,
+form and request-body fields, which `reflected-input` uses as injection points.
+
 Turn an Express app or an OpenAPI/Swagger document into `routes` for `scan`.
 `discoverRoutes` detects which one it was given and throws otherwise. Express
 mount-prefix recovery is best-effort.
@@ -178,7 +181,7 @@ A `Logger` that discards all output. Useful in libraries and tests.
 ## Types
 
 The package exports all public types, including: `PentryConfig`,
-`ResolvedConfig`, `RouteSpec`, `AuthConfig`, `CheckOverride`, `IgnoreRule`,
+`ResolvedConfig`, `RouteSpec`, `ResolvedRoute`, `AuthConfig`, `CheckOverride`, `IgnoreRule`,
 `Check`, `CheckContext`, `Finding`, `FindingInput`, `Evidence`,
 `RequestEvidence`, `ResponseEvidence`, `Severity`, `SeveritySummary`,
 `HttpClient`, `HttpRequestOptions`, `HttpResponse`, `Logger`, `ScanOptions`,

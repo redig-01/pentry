@@ -1,4 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
+import { isRoot, observeRoutes } from './shared.js';
 
 const SENSITIVE_FILES: Array<{ path: string; signature: RegExp; what: string }> = [
   { path: '/.env', signature: /^[A-Z0-9_]+=.+/m, what: 'environment file (.env)' },
@@ -16,12 +17,14 @@ export const exposedResourcesCheck: Check = {
   async run(ctx: CheckContext): Promise<Finding[]> {
     const findings: Finding[] = [];
 
-    const root = await ctx.http.get('/');
-    if (LISTING_SIGNATURE.test(root.body)) {
+    for (const { route, res: root } of await observeRoutes(ctx)) {
+      if (!LISTING_SIGNATURE.test(root.body)) continue;
       findings.push(
         ctx.finding({
-          key: 'directory-listing',
-          title: 'Directory listing enabled',
+          key: isRoot(route) ? 'directory-listing' : `directory-listing:${route.path}`,
+          title: isRoot(route)
+            ? 'Directory listing enabled'
+            : `Directory listing enabled: ${route.path}`,
           severity: 'medium',
           description:
             'The server returned an auto-generated directory index, revealing the file structure ' +

@@ -39,3 +39,32 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run format:check
+
+  action:
+    name: GitHub Action
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build
+      - name: Pack this commit so the Action runs it instead of the npm release
+        run: npm pack && mv red_official-pentry-*.tgz "$RUNNER_TEMP/pentry.tgz"
+      - name: Start the hardened demo app
+        run: |
+          node examples/vulnerable-app/server.mjs --hardened &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:4000 >/dev/null && break
+            sleep 1
+          done
+      - uses: ./
+        with:
+          target: http://localhost:4000
+          config: examples/vulnerable-app/pentry.config.json
+          comment: true
+          version: file:${{ runner.temp }}/pentry.tgz

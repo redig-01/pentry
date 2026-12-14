@@ -9,10 +9,12 @@ import type {
   CheckContext,
   Finding,
   FindingInput,
+  HttpResponse,
   IgnoreRule,
   Logger,
   PentryConfig,
   ResolvedConfig,
+  ResolvedRoute,
 } from './types.js';
 
 export interface ScanOptions {
@@ -34,17 +36,33 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
   );
 
   // Results stay in check order no matter which check finishes first.
+  const observed = new Map<string, Promise<HttpResponse>>();
+  const observe = (route: ResolvedRoute): Promise<HttpResponse> => {
+    const key = `${route.method} ${route.path}`;
+    let pending = observed.get(key);
+    if (!pending) {
+      pending = http.request({ method: route.method, path: route.path });
+      observed.set(key, pending);
+    }
+    return pending;
+  };
+
   const perCheck: Finding[][] = new Array(checks.length).fill(null).map(() => []);
   await runWithConcurrency(checks, resolved.concurrency, async (check, index) => {
     logger.debug(`running check: ${check.id}`);
-    const ctx = createContext(check, resolved, http, logger);
+    const ctx = createContext(check, resolved, http, logger, observe);
     try {
       perCheck[index] = await check.run(ctx);
     } catch (error) {
       logger.warn(`check "${check.id}" errored and was skipped: ${describeError(error)}`);
     }
   });
-  const allFindings = perCheck.flat();
+  const fingerprints = new Set<string>();
+  const allFindings = perCheck.flat().filter((f) => {
+    if (fingerprints.has(f.fingerprint)) return false;
+    fingerprints.add(f.fingerprint);
+    return true;
+  });
 
   const overridden = applyOverrides(allFindings, resolved);
   const filtered = applyIgnores(overridden, resolved.ignore, new Date(), logger);
@@ -92,9 +110,11 @@ function createContext(
   config: ResolvedConfig,
   http: FetchHttpClient,
   logger: Logger,
+  observe: CheckContext['observe'],
 ): CheckContext {
   return {
     http,
+    observe,
     config,
     baseUrl: config.baseUrl,
     routes: config.routes,

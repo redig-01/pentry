@@ -1,5 +1,7 @@
 import type { RouteSpec } from '../types.js';
 
+type Json = Record<string, unknown>;
+
 interface OpenApiDoc {
   openapi?: string;
   swagger?: string;
@@ -16,11 +18,59 @@ export function discoverOpenApiRoutes(spec: OpenApiDoc): RouteSpec[] {
     if (!item || typeof item !== 'object') continue;
     const path = concretize(rawPath);
     for (const method of METHODS) {
-      if (method in item) out.push({ path, method: method.toUpperCase() });
+      if (!(method in item)) continue;
+      const route: RouteSpec = { path, method: method.toUpperCase() };
+      const params = paramNames(spec, item, item[method]);
+      if (params.length > 0) route.params = params;
+      out.push(route);
     }
   }
   return out;
 }
+
+function paramNames(spec: OpenApiDoc, pathItem: Json, operation: unknown): string[] {
+  const op = isObject(operation) ? operation : {};
+  const names = new Set<string>();
+
+  for (const raw of [...list(pathItem.parameters), ...list(op.parameters)]) {
+    const param = resolve(spec, raw);
+    if (!param || typeof param.name !== 'string') continue;
+    if (param.in === 'query' || param.in === 'formData') names.add(param.name);
+    if (param.in === 'body') addProperties(spec, param.schema, names);
+  }
+
+  const content = resolve(spec, op.requestBody)?.content;
+  if (isObject(content)) {
+    for (const media of Object.values(content)) {
+      if (isObject(media)) addProperties(spec, media.schema, names);
+    }
+  }
+  return [...names];
+}
+
+function addProperties(spec: OpenApiDoc, schema: unknown, names: Set<string>): void {
+  const properties = resolve(spec, schema)?.properties;
+  if (isObject(properties)) for (const name of Object.keys(properties)) names.add(name);
+}
+
+function resolve(spec: OpenApiDoc, value: unknown, depth = 0): Json | undefined {
+  if (!isObject(value)) return undefined;
+  const ref = value.$ref;
+  if (typeof ref !== 'string') return value;
+  if (!ref.startsWith('#/') || depth > 8) return undefined;
+
+  let node: unknown = spec;
+  for (const part of ref.slice(2).split('/')) {
+    if (!isObject(node)) return undefined;
+    node = node[part.replace(/~1/g, '/').replace(/~0/g, '~')];
+  }
+  return resolve(spec, node, depth + 1);
+}
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 function concretize(path: string): string {
   const replaced = path

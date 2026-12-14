@@ -16,23 +16,26 @@ npm run build
 node dist/cli.js scan --config examples/vulnerable-app/pentry.config.json
 ```
 
-In vulnerable mode you should see 21 findings (1 critical, 4 high, 7 medium,
-8 low, 1 info). In hardened mode, none.
+In vulnerable mode you should see 26 findings (2 critical, 5 high, 9 medium,
+9 low, 1 info). In hardened mode, none.
 
 ## What's in it
 
-| Route                   | Issue                                                          | Check                                 |
-| ----------------------- | -------------------------------------------------------------- | ------------------------------------- |
-| `/` (all responses)     | No hardening headers; `Server` and `X-Powered-By` banners      | `security-headers`, `info-disclosure` |
-| `/`                     | Session cookie without HttpOnly/SameSite; bad `__Host-` cookie | `cookies`                             |
-| `/`                     | Third-party script with no `integrity`                         | `subresource-integrity`               |
-| `/` (TRACE)             | Echoes the request back                                        | `http-methods`                        |
-| `/search?q=`            | Reflects `q` unencoded                                         | `reflected-input`                     |
-| `/api/me`               | Reflects any Origin with credentials; cacheable user JSON      | `cors`, `cache-control`               |
-| `/api/admin`            | No auth check                                                  | `access-control`                      |
-| `/api/items/<unknown>`  | Returns a Node stack trace                                     | `error-disclosure`                    |
-| `/.env`, `/.git/config` | Served from the web root                                       | `exposed-resources`                   |
-| `/graphql`              | Introspection enabled                                          | `graphql-introspection`               |
+| Route                   | Issue                                                                                | Check                                 |
+| ----------------------- | ------------------------------------------------------------------------------------ | ------------------------------------- |
+| `/` (all responses)     | No hardening headers; `Server` and `X-Powered-By` banners                            | `security-headers`, `info-disclosure` |
+| `/`                     | Session cookie without HttpOnly/SameSite; bad `__Host-` cookie                       | `cookies`                             |
+| `/`                     | Third-party script with no `integrity`                                               | `subresource-integrity`               |
+| `/` (TRACE)             | Echoes the request back                                                              | `http-methods`                        |
+| `/search?q=`            | Reflects `q` unencoded                                                               | `reflected-input`                     |
+| `/greet?name=`          | Reflects `name` unencoded                                                            | `reflected-input`                     |
+| `/login`                | Cookie without HttpOnly/SameSite                                                     | `cookies`                             |
+| `POST /api/feedback`    | Preflight reflects any Origin with credentials; malformed JSON returns a stack trace | `cors`, `error-disclosure`            |
+| `/api/me`               | Reflects any Origin with credentials; cacheable user JSON                            | `cors`, `cache-control`               |
+| `/api/admin`            | No auth check                                                                        | `access-control`                      |
+| `/api/items/<unknown>`  | Returns a Node stack trace                                                           | `error-disclosure`                    |
+| `/.env`, `/.git/config` | Served from the web root                                                             | `exposed-resources`                   |
+| `/graphql`              | Introspection enabled                                                                | `graphql-introspection`               |
 
 Decoys that should **not** be flagged:
 

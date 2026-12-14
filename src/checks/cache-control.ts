@@ -1,4 +1,5 @@
 import type { Check, CheckContext, Finding } from '../types.js';
+import { observeRoutes } from './shared.js';
 
 export const cacheControlCheck: Check = {
   id: 'cache-control',
@@ -9,8 +10,7 @@ export const cacheControlCheck: Check = {
   async run(ctx: CheckContext): Promise<Finding[]> {
     const findings: Finding[] = [];
 
-    for (const route of ctx.routes) {
-      const res = await ctx.http.request({ method: route.method, path: route.path });
+    for (const { route, res } of await observeRoutes(ctx)) {
       const contentType = res.headers['content-type'] ?? '';
       const sensitive = contentType.includes('json') || res.setCookies.length > 0;
       if (!sensitive) continue;

@@ -39,10 +39,14 @@ async function startApp(hardened, latency) {
   return { url, stats, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-const key = (f) => `${f.check}|${f.title}`;
+const key = (f) => `${f.check}|${f.path}|${f.title}`;
 
 function score(findings) {
-  const actual = findings.map((f) => ({ check: f.checkId, title: f.title }));
+  const actual = findings.map((f) => ({
+    check: f.checkId,
+    path: new URL(f.target).pathname,
+    title: f.title,
+  }));
   const want = new Set(expected.map(key));
   const got = new Set(actual.map(key));
   const tp = [...got].filter((k) => want.has(k));

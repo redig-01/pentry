@@ -1,6 +1,6 @@
 {
   "name": "@red_official/pentry",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Security regression testing for Node.js web apps and APIs. Run tests with Vitest, Jest or GitHub Actions. Zero runtime dependencies.",
   "keywords": [
     "security",

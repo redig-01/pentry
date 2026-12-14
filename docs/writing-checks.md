@@ -34,7 +34,7 @@ export const noCacheControl: Check = {
   async run(ctx) {
     const findings = [];
     for (const route of ctx.routes) {
-      const res = await ctx.http.get(route.path);
+      const res = await ctx.observe(route);
       const isJson = (res.headers['content-type'] ?? '').includes('json');
       if (isJson && !res.headers['cache-control']) {
         findings.push(
@@ -77,14 +77,15 @@ await scan({ target: '…' }, { checks: [noCacheControl], replaceChecks: true })
 
 Your `run` receives everything it needs:
 
-| Field            | Purpose                                                             |
-| ---------------- | ------------------------------------------------------------------- |
-| `http`           | HTTP client (`get`, `request`, `resolve`) that captures evidence    |
-| `config`         | The resolved configuration                                          |
-| `baseUrl`        | Parsed base URL (`URL` object)                                      |
-| `routes`         | Normalized routes to test                                           |
-| `log`            | Logger (`info` / `warn` / `debug`)                                  |
-| `finding(input)` | Builds a `Finding`, filling in `checkId` and a stable `fingerprint` |
+| Field            | Purpose                                                                     |
+| ---------------- | --------------------------------------------------------------------------- |
+| `http`           | HTTP client (`get`, `request`, `resolve`) that captures evidence            |
+| `config`         | The resolved configuration                                                  |
+| `baseUrl`        | Parsed base URL (`URL` object)                                              |
+| `routes`         | Normalized routes to test                                                   |
+| `observe(route)` | The route's normal response, fetched once per scan and shared by all checks |
+| `log`            | Logger (`info` / `warn` / `debug`)                                          |
+| `finding(input)` | Builds a `Finding`, filling in `checkId` and a stable `fingerprint`         |
 
 ## Guidelines for good checks
 

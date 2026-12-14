@@ -1,8 +1,73 @@
-import type { Check, CheckContext, Finding } from '../types.js';
+import type { Check, CheckContext, Finding, HttpResponse, ResolvedRoute } from '../types.js';
+import { BODY_METHODS, isHtml } from './shared.js';
 
 const MARKER = 'pentryXSS9z3';
-const PAYLOAD = `${MARKER}<svg/onload>"`;
-const ENCODED_FORMS = [`${MARKER}&lt;`, `${MARKER}%3C`, `${MARKER}\\u003c`];
+
+const COMMON_PARAMS = [
+  'q',
+  'query',
+  'search',
+  's',
+  'term',
+  'keyword',
+  'name',
+  'id',
+  'user',
+  'username',
+  'email',
+  'message',
+  'msg',
+  'text',
+  'title',
+  'comment',
+  'error',
+  'redirect',
+  'url',
+  'next',
+  'return',
+  'page',
+  'lang',
+];
+
+interface Probe {
+  param: string;
+  marker: string;
+}
+
+// The first param keeps the bare marker so old `?q=` fingerprints still match.
+function buildProbes(params: string[]): Probe[] {
+  return params.map((param, i) => ({ param, marker: i === 0 ? MARKER : `${MARKER}${i}` }));
+}
+
+const payload = (marker: string): string => `${marker}<svg/onload>"`;
+
+function reflectedParams(res: HttpResponse, probes: Probe[]): string[] {
+  if (!isHtml(res)) return [];
+  return probes
+    .filter(({ marker }) => {
+      const raw = res.body.includes(`${marker}<svg`);
+      const encoded = [`${marker}&lt;`, `${marker}%3C`, `${marker}\\u003c`].some((form) =>
+        res.body.includes(form),
+      );
+      return raw && !encoded;
+    })
+    .map(({ param }) => param);
+}
+
+function send(ctx: CheckContext, route: ResolvedRoute, probes: Probe[]): Promise<HttpResponse> {
+  if (BODY_METHODS.has(route.method)) {
+    const form = new URLSearchParams(probes.map((p) => [p.param, payload(p.marker)]));
+    return ctx.http.request({
+      method: route.method,
+      path: route.path,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+  }
+  const url = new URL(ctx.http.resolve(route.path));
+  for (const p of probes) url.searchParams.set(p.param, payload(p.marker));
+  return ctx.http.request({ method: 'GET', path: url.toString() });
+}
 
 export const reflectedInputCheck: Check = {
   id: 'reflected-input',
@@ -14,24 +79,27 @@ export const reflectedInputCheck: Check = {
     const findings: Finding[] = [];
 
     for (const route of ctx.routes) {
-      const url = new URL(ctx.http.resolve(route.path));
-      url.searchParams.set('q', PAYLOAD);
+      if (route.method === 'DELETE') continue;
 
-      const res = await ctx.http.request({ method: 'GET', path: url.toString() });
-      const contentType = res.headers['content-type'] ?? '';
-      if (!contentType.includes('html')) continue;
+      const declared = route.params.length > 0 ? route.params : ['q'];
+      const common = COMMON_PARAMS.filter((p) => !declared.includes(p));
+      const label = route.method === 'GET' ? route.path : `${route.method} ${route.path}`;
 
-      const reflectedRaw = res.body.includes(PAYLOAD) || res.body.includes(`${MARKER}<svg`);
-      const onlyEncoded = ENCODED_FORMS.some((form) => res.body.includes(form));
+      for (const params of [declared, common]) {
+        const probes = buildProbes(params);
+        const res = await send(ctx, route, probes);
+        const reflected = reflectedParams(res, probes);
+        if (reflected.length === 0) continue;
 
-      if (reflectedRaw && !onlyEncoded) {
+        const names = reflected.map((p) => `"${p}"`).join(', ');
         findings.push(
           ctx.finding({
-            key: route.path,
-            title: `Reflected input without output encoding: ${route.path}`,
+            key: label,
+            title: `Reflected input without output encoding: ${label}`,
             severity: 'high',
             description:
-              `A marker containing HTML metacharacters was reflected unencoded into the HTML ` +
+              `A marker containing HTML metacharacters, sent in the ${names} ` +
+              `parameter${reflected.length > 1 ? 's' : ''}, was reflected unencoded into the HTML ` +
               `response from ${route.path}. Reflecting attacker-controlled input verbatim into ` +
               'HTML is the precondition for reflected cross-site scripting (XSS).',
             remediation:
@@ -45,6 +113,7 @@ export const reflectedInputCheck: Check = {
             evidence: res.evidence,
           }),
         );
+        break;
       }
     }
 

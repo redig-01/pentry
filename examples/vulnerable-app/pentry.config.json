@@ -3,12 +3,24 @@
   "routes": [
     "/",
     "/search",
+    "/greet",
     "/profile",
+    "/login",
     "/api/me",
     "/api/public",
     "/api/items",
-    { "path": "/api/admin", "protected": true },
-    { "path": "/api/account", "protected": true }
+    {
+      "path": "/api/feedback",
+      "method": "POST"
+    },
+    {
+      "path": "/api/admin",
+      "protected": true
+    },
+    {
+      "path": "/api/account",
+      "protected": true
+    }
   ],
   "failOn": "high"
 }

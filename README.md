@@ -71,7 +71,7 @@ For larger apps, [discover routes](./docs/api.md) from Express or an OpenAPI doc
 
 ## Demo
 
-Watch Pentry scan the same local app twice. The first run finds 21 issues.
+Watch Pentry scan the same local app twice. The first run finds 26 issues.
 The second runs against the hardened version on port 4001 and finds none.
 
 [![Terminal recording of Pentry scanning the demo app before and after fixes](https://raw.githubusercontent.com/redig-01/pentry/main/docs/demo.gif)](./docs/demo.gif)

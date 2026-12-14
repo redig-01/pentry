@@ -1,4 +1,5 @@
-import type { Check, CheckContext, Finding, Severity } from '../types.js';
+import type { Check, CheckContext, Finding, HttpResponse, Severity } from '../types.js';
+import { alsoAffects, isHtml, isRoot, isSuccess, observeRoutes } from './shared.js';
 
 interface HeaderRule {
   header: string;
@@ -9,12 +10,13 @@ interface HeaderRule {
   references: string[];
   httpsOnly?: boolean;
   expect?: RegExp;
-  satisfiedBy?: string;
+  documentOnly?: boolean;
 }
 
 const RULES: HeaderRule[] = [
   {
     header: 'content-security-policy',
+    documentOnly: true,
     title: 'Missing Content-Security-Policy header',
     severity: 'medium',
     description:
@@ -53,9 +55,9 @@ const RULES: HeaderRule[] = [
   },
   {
     header: 'x-frame-options',
+    documentOnly: true,
     title: 'No clickjacking protection (X-Frame-Options / frame-ancestors)',
     severity: 'medium',
-    satisfiedBy: 'content-security-policy',
     description:
       'Neither X-Frame-Options nor a CSP "frame-ancestors" directive was found. The page can be ' +
       'embedded in a malicious frame and used for clickjacking.',
@@ -65,6 +67,7 @@ const RULES: HeaderRule[] = [
   },
   {
     header: 'referrer-policy',
+    documentOnly: true,
     title: 'Missing Referrer-Policy header',
     severity: 'low',
     description:
@@ -75,6 +78,7 @@ const RULES: HeaderRule[] = [
   },
   {
     header: 'permissions-policy',
+    documentOnly: true,
     title: 'Missing Permissions-Policy header',
     severity: 'low',
     description:
@@ -87,6 +91,7 @@ const RULES: HeaderRule[] = [
   },
   {
     header: 'cross-origin-opener-policy',
+    documentOnly: true,
     title: 'Missing Cross-Origin-Opener-Policy header',
     severity: 'low',
     description:
@@ -105,38 +110,47 @@ export const securityHeadersCheck: Check = {
   passive: true,
   async run(ctx: CheckContext): Promise<Finding[]> {
     const findings: Finding[] = [];
-    const res = await ctx.http.get('/');
+    const observations = await observeRoutes(ctx);
     const isHttps = ctx.baseUrl.protocol === 'https:';
 
     for (const rule of RULES) {
       if (rule.httpsOnly && !isHttps) continue;
 
-      const value = res.headers[rule.header];
+      const affected = observations.filter(({ route, res }) => {
+        if (!isRoot(route) && (!isSuccess(res) || (rule.documentOnly && !isHtml(res)))) {
+          return false;
+        }
+        return violates(rule, res);
+      });
+      const [first, ...others] = affected;
+      if (!first) continue;
 
-      if (rule.header === 'x-frame-options' && !value) {
-        const csp = res.headers['content-security-policy'];
-        if (csp && /frame-ancestors/i.test(csp)) continue;
-      }
-
-      const missing = !value;
-      const invalid = !missing && rule.expect ? !rule.expect.test(value) : false;
-
-      if (missing || invalid) {
-        findings.push(
-          ctx.finding({
-            key: rule.header,
-            title: rule.title,
-            severity: rule.severity,
-            description: rule.description,
-            remediation: rule.remediation,
-            references: rule.references,
-            target: res.evidence.request.url,
-            evidence: res.evidence,
-          }),
-        );
-      }
+      findings.push(
+        ctx.finding({
+          key: rule.header,
+          title: rule.title,
+          severity: rule.severity,
+          description: rule.description + alsoAffects(others),
+          remediation: rule.remediation,
+          references: rule.references,
+          target: first.res.evidence.request.url,
+          evidence: first.res.evidence,
+        }),
+      );
     }
 
     return findings;
   },
 };
+
+function violates(rule: HeaderRule, res: HttpResponse): boolean {
+  const value = res.headers[rule.header];
+  if (!value) {
+    if (rule.header === 'x-frame-options') {
+      const csp = res.headers['content-security-policy'];
+      if (csp && /frame-ancestors/i.test(csp)) return false;
+    }
+    return true;
+  }
+  return rule.expect ? !rule.expect.test(value) : false;
+}

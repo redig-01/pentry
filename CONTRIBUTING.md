@@ -76,7 +76,8 @@ Read these before proposing changes. They decide what gets merged:
 ## Releasing (maintainers)
 
 1. Move the `Unreleased` CHANGELOG entries into a new version section.
-2. Bump `version` in `package.json` and `VERSION` in `src/cli.ts`.
+2. Bump `version` in `package.json` (`npm version X.Y.Z --no-git-tag-version`).
+   The CLI reads its version from there at build time.
 3. Commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`. The release workflow
    tests, builds, and publishes to npm with provenance (skipping versions
    already published).

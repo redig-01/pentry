@@ -33,6 +33,18 @@ inputs:
     description: 'Path to a baseline file; only new findings fail.'
     required: false
     default: ''
+  summary:
+    description: 'Add the report to the job summary.'
+    required: false
+    default: 'true'
+  comment:
+    description: 'Post the report as a pull request comment, updated in place on later runs. Needs the pull-requests: write permission.'
+    required: false
+    default: 'false'
+  github-token:
+    description: 'Token used to post the PR comment.'
+    required: false
+    default: ${{ github.token }}
   version:
     description: 'Version of @red_official/pentry to run.'
     required: false
@@ -52,11 +64,7 @@ runs:
         OUTPUT: ${{ inputs.output }}
         CONFIG: ${{ inputs.config }}
         BASELINE: ${{ inputs.baseline }}
-      run: |
-        set -euo pipefail
-        ARGS=(scan "$TARGET" --fail-on "$FAIL_ON" --format "$FORMAT")
-        if [ -n "$ROUTES" ]; then ARGS+=(--routes "$ROUTES"); fi
-        if [ -n "$OUTPUT" ]; then ARGS+=(--output "$OUTPUT"); fi
-        if [ -n "$CONFIG" ]; then ARGS+=(--config "$CONFIG"); fi
-        if [ -n "$BASELINE" ]; then ARGS+=(--baseline "$BASELINE"); fi
-        npx --yes "@red_official/pentry@${PENTRY_VERSION}" "${ARGS[@]}"
+        SUMMARY: ${{ inputs.summary }}
+        COMMENT: ${{ inputs.comment }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"

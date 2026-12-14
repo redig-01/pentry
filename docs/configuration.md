@@ -33,6 +33,7 @@ interface RouteSpec {
   path: string; // '/api/users'
   method?: string; // defaults to 'GET'
   protected?: boolean; // expected to require auth; verified by the access-control check
+  params?: string[]; // query/body parameter names to inject into; OpenAPI discovery fills this in
 }
 ```
 
@@ -164,19 +165,20 @@ await scan({ target: 'https://staging.myapp.com', allowExternal: true });
 
 ## CLI flags
 
-| Flag                                                   | Maps to                |
-| ------------------------------------------------------ | ---------------------- |
-| `--routes a,b,c`                                       | `routes`               |
-| `--fail-on <sev>`                                      | `failOn`               |
-| `--only a,b`                                           | `checks`               |
-| `--exclude a,b`                                        | `exclude`              |
-| `--ignore a,b`                                         | `ignore`               |
-| `--baseline <file>`                                    | `baseline`             |
-| `--concurrency <n>`                                    | `concurrency`          |
-| `--watch` / `--interval <ms>`                          | re-scan on an interval |
-| `--timeout <ms>`                                       | `timeout`              |
-| `--allow-external`                                     | `allowExternal: true`  |
-| `--format console\|json\|sarif\|junit\|markdown\|html` | output format          |
-| `--output <file>`                                      | write report to a file |
-| `--config <file>`                                      | load a config file     |
-| `--quiet` / `--verbose`                                | logging verbosity      |
+| Flag                                                   | Maps to                                 |
+| ------------------------------------------------------ | --------------------------------------- |
+| `--routes a,b,c`                                       | `routes`                                |
+| `--fail-on <sev>`                                      | `failOn`                                |
+| `--only a,b`                                           | `checks`                                |
+| `--exclude a,b`                                        | `exclude`                               |
+| `--ignore a,b`                                         | `ignore`                                |
+| `--baseline <file>`                                    | `baseline`                              |
+| `--concurrency <n>`                                    | `concurrency`                           |
+| `--watch` / `--interval <ms>`                          | re-scan on an interval                  |
+| `--timeout <ms>`                                       | `timeout`                               |
+| `--allow-external`                                     | `allowExternal: true`                   |
+| `--format console\|json\|sarif\|junit\|markdown\|html` | output format                           |
+| `--output <file>`                                      | write report to a file                  |
+| `--summary <file>`                                     | also append a Markdown report to a file |
+| `--config <file>`                                      | load a config file                      |
+| `--quiet` / `--verbose`                                | logging verbosity                       |

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { scan } from './scanner.js';
 import { UnauthorizedTargetError } from './config.js';
 import { findConfigFile, loadConfigFile } from './config-file.js';
@@ -10,7 +10,9 @@ import { colors } from './util/colors.js';
 import type { ReportFormat } from './report.js';
 import type { PentryConfig, Severity } from './types.js';
 
-const VERSION = '1.1.0';
+// Set by tsup from package.json.
+declare const __PENTRY_VERSION__: string | undefined;
+const VERSION = typeof __PENTRY_VERSION__ === 'string' ? __PENTRY_VERSION__ : 'dev';
 
 const HELP = `
 ${colors.bold('Pentry')}: security tests for your web app.
@@ -39,6 +41,7 @@ ${colors.bold('Options')}
   --fail-on <severity>  Min severity that exits non-zero: info|low|medium|high|critical (default: medium)
   --format <fmt>        Output format: console|json|sarif|junit|markdown|html (default: console)
   --output <file>       Write the report to a file instead of stdout
+  --summary <file>      Also append a Markdown report to this file (e.g. $GITHUB_STEP_SUMMARY)
   --only <ids>          Run only these check IDs (comma-separated)
   --exclude <ids>       Skip these check IDs (comma-separated)
   --ignore <list>       Suppress finding fingerprints or check IDs (comma-separated)
@@ -209,6 +212,10 @@ async function main(argv: string[]): Promise<number> {
 
   const report = await scan(config, { logger });
   const output = report.format(format);
+
+  if (typeof flags.summary === 'string') {
+    appendFileSync(flags.summary, `${report.format('markdown')}\n`, 'utf8');
+  }
 
   if (typeof flags.output === 'string') {
     writeFileSync(flags.output, output, 'utf8');

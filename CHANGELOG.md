@@ -6,6 +6,43 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-14
+
+### Added
+
+- **Passive checks cover every configured route.** `security-headers`,
+  `cookies`, `info-disclosure` and `subresource-integrity` (plus the mixed-content
+  and directory-listing checks) only looked at `/`. They now read every route, so
+  a weak cookie set on `/login` or a page missing headers is found. A problem on
+  several routes is one finding that lists them, and document-only headers such
+  as CSP are only required on HTML responses.
+- **`reflected-input` tries more than `q`.** It injects into each route's
+  declared parameters, then a list of common names, and reports which parameter
+  was reflected. POST/PUT/PATCH routes are probed through a form body.
+- **OpenAPI discovery reads parameter names** (query, form and request-body
+  fields, following local `$ref`s) into the new `RouteSpec.params`.
+- **Non-GET routes are tested properly.** `cors` sends a preflight for them
+  instead of a GET, and `error-disclosure` sends a truncated JSON body to
+  POST/PUT/PATCH routes.
+- **GitHub Action: job summary and PR comment.** The report is added to the job
+  summary by default; `comment: true` posts it on the pull request and updates
+  it in place on later runs.
+- `--summary <file>` appends a Markdown report to a file alongside the main
+  report.
+- `ctx.observe(route)` for custom checks: the route's normal response, fetched
+  once per scan and shared by every check.
+
+### Changed
+
+- Each route is requested once for all passive checks instead of once per check.
+- Duplicate findings (the same path listed under two methods) are reported once.
+- A check now errors, instead of reporting nothing, when no route responds.
+
+### Fixed
+
+- `pentry --version` printed `1.1.0` in 1.1.1. The version is now read from
+  `package.json` at build time.
+
 ## [1.1.1] - 2026-12-14
 
 ### Fixed
@@ -133,7 +170,8 @@ Initial development release (pre-1.0, not published to npm).
 - Custom check support via the `Check` interface.
 - Zero runtime dependencies.
 
-[Unreleased]: https://github.com/redig-01/pentry/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/redig-01/pentry/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/redig-01/pentry/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/redig-01/pentry/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/redig-01/pentry/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/redig-01/pentry/releases/tag/v1.0.0

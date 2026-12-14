@@ -8,7 +8,7 @@ import { silentLogger } from '../src/logger.js';
 import { createApp } from '../examples/vulnerable-app/server.mjs';
 
 interface Expected {
-  findings: Array<{ check: string; severity: string; title: string }>;
+  findings: Array<{ check: string; severity: string; path: string; title: string }>;
 }
 
 const expected = JSON.parse(
@@ -19,7 +19,7 @@ const expected = JSON.parse(
 ) as Expected;
 const config = JSON.parse(
   readFileSync(new URL('../examples/vulnerable-app/pentry.config.json', import.meta.url), 'utf8'),
-) as { routes: Array<string | { path: string; protected?: boolean }> };
+) as { routes: Array<string | { path: string; method?: string; protected?: boolean }> };
 
 let server: Server | undefined;
 
@@ -44,6 +44,7 @@ describe('examples/vulnerable-app', () => {
     const actual = report.findings.map((f) => ({
       check: f.checkId,
       severity: f.severity,
+      path: new URL(f.target).pathname,
       title: f.title,
     }));
     expect(actual).toEqual(expected.findings);

@@ -12,10 +12,13 @@ export const corsCheck: Check = {
     const findings: Finding[] = [];
 
     for (const route of ctx.routes) {
+      const simple = route.method === 'GET' || route.method === 'HEAD';
       const res = await ctx.http.request({
-        method: 'GET',
+        method: simple ? 'GET' : 'OPTIONS',
         path: route.path,
-        headers: { origin: PROBE_ORIGIN },
+        headers: simple
+          ? { origin: PROBE_ORIGIN }
+          : { origin: PROBE_ORIGIN, 'access-control-request-method': route.method },
       });
 
       const acao = res.headers['access-control-allow-origin'];

@@ -1,5 +1,6 @@
 import { isLocalHost } from '../config.js';
 import type { Check, CheckContext, Finding } from '../types.js';
+import { alsoAffects, isHtml, isRoot, observeRoutes } from './shared.js';
 
 export const transportSecurityCheck: Check = {
   id: 'transport-security',
@@ -11,32 +12,35 @@ export const transportSecurityCheck: Check = {
     const findings: Finding[] = [];
     const isHttps = ctx.baseUrl.protocol === 'https:';
 
-    const res = await ctx.http.get('/');
+    const observations = await observeRoutes(ctx);
 
     if (isHttps) {
-      const contentType = res.headers['content-type'] ?? '';
-      if (contentType.includes('html')) {
+      const [first, ...others] = observations.filter(
+        ({ res }) => isHtml(res) && findInsecureRefs(res.body).length > 0,
+      );
+      if (first) {
+        const { res } = first;
         const insecure = findInsecureRefs(res.body);
-        if (insecure.length > 0) {
-          findings.push(
-            ctx.finding({
-              key: 'mixed-content',
-              title: 'Mixed content: HTTPS page loads http:// resources',
-              severity: 'medium',
-              description:
-                `The HTTPS page references ${insecure.length} resource(s) over plain HTTP ` +
-                `(e.g. ${insecure[0]}). These can be blocked or tampered with, undermining the ` +
-                'security of the whole page.',
-              remediation:
-                'Serve all subresources over HTTPS, and add "upgrade-insecure-requests" to your CSP.',
-              references: ['https://developer.mozilla.org/docs/Web/Security/Mixed_content'],
-              target: res.evidence.request.url,
-              evidence: res.evidence,
-            }),
-          );
-        }
+        findings.push(
+          ctx.finding({
+            key: 'mixed-content',
+            title: 'Mixed content: HTTPS page loads http:// resources',
+            severity: 'medium',
+            description:
+              `The HTTPS page references ${insecure.length} resource(s) over plain HTTP ` +
+              `(e.g. ${insecure[0]}). These can be blocked or tampered with, undermining the ` +
+              `security of the whole page.${alsoAffects(others)}`,
+            remediation:
+              'Serve all subresources over HTTPS, and add "upgrade-insecure-requests" to your CSP.',
+            references: ['https://developer.mozilla.org/docs/Web/Security/Mixed_content'],
+            target: res.evidence.request.url,
+            evidence: res.evidence,
+          }),
+        );
       }
     } else if (!isLocalHost(ctx.baseUrl.hostname)) {
+      const res = observations.find(({ route }) => isRoot(route))?.res;
+      if (!res) return findings;
       const redirectsToHttps =
         res.status >= 300 &&
         res.status < 400 &&

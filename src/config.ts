@@ -1,4 +1,11 @@
-import type { IgnoreRule, PentryConfig, ResolvedConfig, RouteSpec, Severity } from './types.js';
+import type {
+  IgnoreRule,
+  PentryConfig,
+  ResolvedConfig,
+  ResolvedRoute,
+  RouteSpec,
+  Severity,
+} from './types.js';
 
 export function defineConfig(config: PentryConfig): PentryConfig {
   return config;
@@ -76,19 +83,20 @@ function normalizeIgnore(ignore: Array<string | IgnoreRule> = []): IgnoreRule[] 
   );
 }
 
-function normalizeRoutes(routes: Array<string | RouteSpec> = []): Required<RouteSpec>[] {
+function normalizeRoutes(routes: Array<string | RouteSpec> = []): ResolvedRoute[] {
   const specs = routes.map((route) => (typeof route === 'string' ? { path: route } : route));
-  if (!specs.some((r) => r.path === '/')) specs.unshift({ path: '/' });
+  const isRootGet = (r: RouteSpec) => r.path === '/' && (r.method ?? 'GET').toUpperCase() === 'GET';
+  if (!specs.some(isRootGet)) specs.unshift({ path: '/' });
 
   const seen = new Set<string>();
-  const out: Required<RouteSpec>[] = [];
+  const out: ResolvedRoute[] = [];
   for (const spec of specs) {
     const method = (spec.method ?? 'GET').toUpperCase();
     const path = spec.path.startsWith('/') ? spec.path : `/${spec.path}`;
     const key = `${method} ${path}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ path, method, protected: spec.protected ?? false });
+    out.push({ path, method, protected: spec.protected ?? false, params: spec.params ?? [] });
   }
   return out;
 }

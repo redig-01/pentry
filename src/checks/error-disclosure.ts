@@ -1,4 +1,5 @@
-import type { Check, CheckContext, Finding } from '../types.js';
+import type { Check, CheckContext, Finding, HttpRequestOptions } from '../types.js';
+import { BODY_METHODS } from './shared.js';
 
 const SIGNATURES: Array<{ stack: string; pattern: RegExp }> = [
   { stack: 'Node.js', pattern: /\bat\s+[\w.<>]+\s+\(.*:\d+:\d+\)/ },
@@ -22,27 +23,39 @@ export const errorDisclosureCheck: Check = {
 
     for (const route of ctx.routes) {
       const base = route.path.replace(/\/$/, '');
-      const probes = [
-        `${base}/pentry-nonexistent-${'a'.repeat(3)}`,
-        `${route.path}${route.path.includes('?') ? '&' : '?'}pentry=%27%22%5B%5D`,
+      const label = route.method === 'GET' ? route.path : `${route.method} ${route.path}`;
+      const probes: HttpRequestOptions[] = [
+        { method: 'GET', path: `${base}/pentry-nonexistent-aaa` },
+        {
+          method: 'GET',
+          path: `${route.path}${route.path.includes('?') ? '&' : '?'}pentry=%27%22%5B%5D`,
+        },
       ];
+      if (BODY_METHODS.has(route.method)) {
+        probes.push({
+          method: route.method,
+          path: route.path,
+          headers: { 'content-type': 'application/json' },
+          body: '{"pentry":',
+        });
+      }
 
       for (const probe of probes) {
-        const res = await ctx.http.request({ method: 'GET', path: probe });
+        const res = await ctx.http.request(probe);
         const hit = SIGNATURES.find((s) => s.pattern.test(res.body));
         if (!hit) continue;
 
-        const key = route.path;
+        const key = label;
         if (seen.has(key)) continue;
         seen.add(key);
 
         findings.push(
           ctx.finding({
             key,
-            title: `Stack trace disclosed in error response (${route.path})`,
+            title: `Stack trace disclosed in error response (${label})`,
             severity: 'medium',
             description:
-              `An error response from ${route.path} exposed a ${hit.stack} stack trace / internal ` +
+              `An error response from ${label} exposed a ${hit.stack} stack trace / internal ` +
               'paths. This leaks framework versions, file layout, and logic that aid an attacker.',
             remediation:
               'Return generic error pages in production. Disable debug/verbose error output and ' +

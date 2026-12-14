@@ -44,7 +44,10 @@ export interface RouteSpec {
   path: string;
   method?: string;
   protected?: boolean;
+  params?: string[];
 }
+
+export type ResolvedRoute = Required<RouteSpec>;
 
 export interface AuthConfig {
   headers?: Record<string, string>;
@@ -82,7 +85,7 @@ export interface PentryConfig {
 export interface ResolvedConfig {
   target: string;
   baseUrl: URL;
-  routes: Required<RouteSpec>[];
+  routes: ResolvedRoute[];
   checks: string[];
   exclude: string[];
   ignore: IgnoreRule[];
@@ -132,9 +135,10 @@ export interface CheckContext {
   http: HttpClient;
   config: ResolvedConfig;
   baseUrl: URL;
-  routes: Required<RouteSpec>[];
+  routes: ResolvedRoute[];
   log: Logger;
   finding(input: FindingInput): Finding;
+  observe(route: ResolvedRoute): Promise<HttpResponse>;
 }
 
 export interface Check {

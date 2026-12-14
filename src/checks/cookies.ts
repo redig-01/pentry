@@ -1,4 +1,5 @@
 import type { Check, CheckContext, Finding, Severity } from '../types.js';
+import { observeRoutes } from './shared.js';
 
 interface CookieFlagRule {
   test: (attrs: string) => boolean;
@@ -54,16 +55,20 @@ export const cookiesCheck: Check = {
   async run(ctx: CheckContext): Promise<Finding[]> {
     const findings: Finding[] = [];
     const isHttps = ctx.baseUrl.protocol === 'https:';
-    const res = await ctx.http.get('/');
+    const reported = new Set<string>();
 
-    for (const cookie of res.setCookies) {
-      const name = cookie.split('=', 1)[0]?.trim() ?? 'cookie';
-      for (const rule of RULES) {
-        if (rule.httpsOnly && !isHttps) continue;
-        if (rule.test(cookie)) {
+    for (const { res } of await observeRoutes(ctx)) {
+      for (const cookie of res.setCookies) {
+        const name = cookie.split('=', 1)[0]?.trim() ?? 'cookie';
+
+        for (const rule of RULES) {
+          if (rule.httpsOnly && !isHttps) continue;
+          const key = `${name}:${rule.title}`;
+          if (reported.has(key) || !rule.test(cookie)) continue;
+          reported.add(key);
           findings.push(
             ctx.finding({
-              key: `${name}:${rule.title}`,
+              key,
               title: `${rule.title} (${name})`,
               severity: rule.severity,
               description: rule.description,
@@ -74,26 +79,28 @@ export const cookiesCheck: Check = {
             }),
           );
         }
-      }
 
-      const prefixIssue = checkCookiePrefix(name, cookie);
-      if (prefixIssue) {
-        findings.push(
-          ctx.finding({
-            key: `${name}:prefix`,
-            title: `Cookie prefix requirements not met (${name})`,
-            severity: 'medium',
-            description: prefixIssue,
-            remediation:
-              '`__Host-` cookies must set Secure, Path=/, and no Domain; `__Secure-` cookies ' +
-              'must set Secure. Otherwise the prefix gives a false sense of safety.',
-            references: [
-              'https://developer.mozilla.org/docs/Web/HTTP/Headers/Set-Cookie#cookie_prefixes',
-            ],
-            target: res.evidence.request.url,
-            evidence: res.evidence,
-          }),
-        );
+        const prefixKey = `${name}:prefix`;
+        const prefixIssue = checkCookiePrefix(name, cookie);
+        if (prefixIssue && !reported.has(prefixKey)) {
+          reported.add(prefixKey);
+          findings.push(
+            ctx.finding({
+              key: prefixKey,
+              title: `Cookie prefix requirements not met (${name})`,
+              severity: 'medium',
+              description: prefixIssue,
+              remediation:
+                '`__Host-` cookies must set Secure, Path=/, and no Domain; `__Secure-` cookies ' +
+                'must set Secure. Otherwise the prefix gives a false sense of safety.',
+              references: [
+                'https://developer.mozilla.org/docs/Web/HTTP/Headers/Set-Cookie#cookie_prefixes',
+              ],
+              target: res.evidence.request.url,
+              evidence: res.evidence,
+            }),
+          );
+        }
       }
     }
 

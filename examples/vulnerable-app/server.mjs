@@ -113,6 +113,50 @@ export function createApp({ hardened = false } = {}) {
       return html(200, page('Search', `<h1>Results for ${shown}</h1><p>No results.</p>`));
     }
 
+    // reflected-input: name is echoed unencoded.
+    if (path === '/greet') {
+      const name = url.searchParams.get('name') ?? 'stranger';
+      return html(200, page('Hello', `<h1>Hello, ${vulnerable ? name : escapeHtml(name)}</h1>`));
+    }
+
+    // cookies: no HttpOnly/SameSite.
+    if (path === '/login') {
+      const cookie = vulnerable
+        ? 'remember_token=r3m3mb3r; Path=/'
+        : 'remember_token=r3m3mb3r; Path=/; HttpOnly; SameSite=Lax';
+      return html(200, page('Sign in', '<h1>Sign in</h1><form method="post"></form>'), {
+        'set-cookie': cookie,
+      });
+    }
+
+    // cors: preflight reflects any Origin with credentials.
+    // error-disclosure: bad JSON returns the stack trace.
+    if (path === '/api/feedback' && (req.method === 'POST' || req.method === 'OPTIONS')) {
+      if (req.method === 'OPTIONS') {
+        const origin = req.headers.origin;
+        if (vulnerable && origin) {
+          return send(204, 'text/plain', undefined, {
+            'access-control-allow-origin': origin,
+            'access-control-allow-credentials': 'true',
+            'access-control-allow-methods': 'POST',
+          });
+        }
+        return send(204, 'text/plain', undefined, { allow: 'POST, OPTIONS' });
+      }
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        try {
+          JSON.parse(body);
+          return json(202, { received: true });
+        } catch (error) {
+          if (vulnerable) return send(400, 'text/plain', String(error.stack));
+          return json(400, { error: 'invalid JSON' });
+        }
+      });
+      return;
+    }
+
     // decoy: q is echoed HTML-encoded.
     if (path === '/profile') {
       const q = url.searchParams.get('q') ?? '';
