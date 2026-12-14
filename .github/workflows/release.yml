@@ -1,9 +1,12 @@
 name: Release
 
-# Publishes on vX.Y.Z tags. The "release" environment can require approval
-# before NPM_TOKEN is exposed.
-
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to retry (e.g. v1.1.1)
+        required: true
+        type: string
   push:
     tags:
       # Floating tags like v1 (for the Action) don't publish.
@@ -11,6 +14,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   publish:
@@ -21,15 +27,24 @@ jobs:
       url: https://www.npmjs.com/package/@red_official/pentry
     permissions:
       contents: read
-      id-token: write # required for npm provenance (Sigstore)
+      id-token: write # npm trusted publishing
     steps:
+      - name: Validate release ref
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          fi
       - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
           cache: npm
 
+      - run: npm install --global npm@11.6.2
       - run: npm ci
 
       - name: Verify tag matches package.json
@@ -60,8 +75,6 @@ jobs:
 
       - if: steps.published.outputs.skip == 'false'
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   github-release:
     name: Create GitHub release
@@ -72,12 +85,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - name: Publish release notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag already has a GitHub release."
             exit 0
