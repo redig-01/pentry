@@ -1,16 +1,20 @@
 <div align="center">
 
-<img src="./docs/logo.svg" width="88" alt="">
+<img src="./docs/pentry-mark.svg" width="96" alt="Pentry">
 
 # Pentry
 
 **Catch web security regressions in your Node.js tests and CI.**
 
+[![CI](https://github.com/redig-01/pentry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/redig-01/pentry/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@red_official/pentry?color=7952f5)](https://www.npmjs.com/package/@red_official/pentry)
+[![Node.js 18+](https://img.shields.io/badge/node-%3E%3D18-43853d)](./package.json)
+[![Zero runtime dependencies](https://img.shields.io/badge/dependencies-0-7952f5)](./package.json)
+[![MIT license](https://img.shields.io/badge/license-MIT-5376d8)](./LICENSE)
+
 [Quick start](#quick-start) &middot; [Demo](#demo) &middot; [Checks](./docs/checks.md) &middot; [API](./docs/api.md) &middot; [CI](./docs/ci-integration.md)
 
 <img src="./docs/demo.svg" width="860" alt="Abbreviated CLI output. Pentry flags a missing HttpOnly cookie attribute on port 4000 and finds no cookie issues on the hardened app on port 4001.">
-
-[Node.js 18+](./package.json) &middot; [Zero runtime dependencies](https://www.npmjs.com/package/@red_official/pentry) &middot; [MIT](./LICENSE)
 
 </div>
 
