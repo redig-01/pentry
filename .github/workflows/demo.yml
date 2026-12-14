@@ -66,5 +66,6 @@ jobs:
             echo "No GIF changes."
           else
             git commit -m "chore: regenerate demo GIF [skip ci]"
-            git push
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi

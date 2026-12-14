@@ -6,27 +6,27 @@ Output docs/demo.gif
 Require pentry
 
 Set Shell bash
-Set FontSize 18
-Set Width 1240
+Set FontSize 20
+Set Width 1280
 Set Height 820
 Set Theme "Dracula"
-Set Padding 36
-Set TypingSpeed 40ms
+Set Padding 24
+Set TypingSpeed 32ms
 
 Hide
 Type "cd examples/vulnerable-app && clear" Enter
 Show
 
 Sleep 600ms
-Type "pentry scan --config pentry.config.json --quiet"
+Type "pentry scan --quiet"
 Sleep 400ms
 Enter
 Sleep 4s
 
-Type "# same app with the fixes applied"
+Type "# Recheck after fixes"
 Sleep 300ms
 Enter
-Type "pentry scan http://localhost:4001 --config pentry.config.json --quiet"
+Type "pentry scan http://localhost:4001 --quiet"
 Sleep 400ms
 Enter
 Sleep 4s

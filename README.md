@@ -71,13 +71,14 @@ For larger apps, [discover routes](./docs/api.md) from Express or an OpenAPI doc
 
 ## Demo
 
-The terminal preview shows one cookie finding from the demo app on port 4000
-and a clean cookie check on the hardened version on port 4001. Output is abridged.
+Watch Pentry scan the same local app twice. The first run finds 21 issues.
+The second runs against the hardened version on port 4001 and finds none.
 
-In the [full benchmark](./docs/benchmarks.md),
-Pentry found all 21 planted issues across eight routes and flagged none of the
-safe decoys. The hardened version returned zero findings. These results describe
-this fixture only.
+[![Terminal recording of Pentry scanning the demo app before and after fixes](./docs/demo.gif)](./docs/demo.gif)
+
+[Open the full-size recording](./docs/demo.gif) &middot; [View the demo app](./examples/vulnerable-app) &middot; [Read the benchmark](./docs/benchmarks.md)
+
+### Try it locally
 
 To reproduce the comparison, run the benchmark from a local checkout.
 
