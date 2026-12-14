@@ -91,12 +91,12 @@ Keep the vulnerable server local.
 
 ## What Pentry checks
 
-| Area | Examples |
-| --- | --- |
-| Access and data | Unprotected routes, exposed files, cacheable private responses |
-| Browser security | Missing headers, unsafe cookies, CORS, mixed content, missing integrity hashes |
-| Input and errors | Unescaped reflected input, stack traces |
-| Server configuration | Version banners, HTTP method handling, GraphQL introspection |
+| Area                 | Examples                                                                       |
+| -------------------- | ------------------------------------------------------------------------------ |
+| Access and data      | Unprotected routes, exposed files, cacheable private responses                 |
+| Browser security     | Missing headers, unsafe cookies, CORS, mixed content, missing integrity hashes |
+| Input and errors     | Unescaped reflected input, stack traces                                        |
+| Server configuration | Version banners, HTTP method handling, GraphQL introspection                   |
 
 The [13 built-in checks](./docs/checks.md) include severity levels and suggested
 fixes. You can also [write a check](./docs/writing-checks.md) for your own app.
