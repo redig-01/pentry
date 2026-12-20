@@ -1,8 +1,35 @@
 # CI integration
 
-Pentry runs in CI as a gate: start your app, scan it, and fail the build if
-security findings reach your threshold. It exits non-zero when findings
-meet `--fail-on`, and can emit SARIF, JUnit, or Markdown for CI reporting.
+Use the exit code for the build decision. The report explains what happened.
+
+| Exit | Status                    | Meaning                                                                          |
+| ---- | ------------------------- | -------------------------------------------------------------------------------- |
+| `0`  | `passed`                  | All selected checks finished and no new finding reached the threshold.           |
+| `1`  | `failed`                  | All selected checks finished and at least one new finding reached the threshold. |
+| `2`  | `incomplete` or CLI error | No checks were selected, a check threw, or the CLI could not finish.             |
+
+An incomplete run takes precedence over blockers. The report still lists any
+findings collected before the failure. Invalid configuration can stop the CLI
+before it produces a report.
+
+## Read the summary
+
+> **1 new blocker** · 23 of 23 checks completed · Threshold: medium
+>
+> 1 blocking · 0 below threshold · 20 accepted · 3 resolved vs baseline
+
+In this example, the job fails on one finding. The 20 accepted findings remain
+visible under **Previously accepted**. Three fingerprints from the reviewed
+baseline were absent this time. The counts compare against the
+[baseline file](./configuration.md#baselines), so they can include changes
+from earlier commits.
+
+Only a complete run with a matching version 2 baseline can report a resolution
+count. With a different scope, older snapshot, or incomplete run, the JSON field
+`review.resolved` is `null`. A zero means a comparison ran and nothing disappeared.
+
+The completion count tracks checks that returned successfully. It says
+nothing about individual requests or which routes a check could evaluate.
 
 ## GitHub Actions
 
@@ -31,14 +58,19 @@ jobs:
           routes: /,/api/users
 ```
 
-Action inputs: `target` (required), `fail-on`, `routes`, `format`, `output`,
-`config`, `baseline`, `summary`, `comment`, `github-token`, `version`.
+The Action requires `target`. Optional inputs are `fail-on`, `routes`, `format`,
+`output`, `config`, `baseline`, `allow-external`, `only`, `exclude`, `passive`,
+`summary`, `comment`, `github-token`, and `version`.
+
+**Upgrading from 1.1.2** — A supplied `fail-on` wins. Without it, the Action
+uses the project's `failOn`, falling back to `medium`. Set `fail-on: high`
+explicitly to keep the previous Action default.
 
 ### Job summary and PR comment
 
-The action adds the Markdown report to the job summary by default (`summary:
-false` turns it off). To also get it as a pull request comment, set `comment:
-true` and give the job permission to write it:
+The Action adds the Markdown report to the job summary by default. Set
+`summary: false` to turn that off. For a pull request comment, set
+`comment: true` and give the job permission to write it.
 
 ```yaml
 jobs:
@@ -55,10 +87,15 @@ jobs:
           comment: true
 ```
 
-The comment is updated in place on later runs instead of piling up, one comment
-per target. It's skipped on non-PR events. Pull requests from forks get a
-read-only token, so there the comment fails with a warning and the scan result
-still stands. Both features need `@red_official/pentry` 1.1.2 or later.
+On same-repository pull requests the Action updates one bot comment per target.
+Forks and other events still get the job summary. If posting fails, the Action
+warns and preserves the CLI exit code. A startup failure replaces the previous
+comment with an incomplete result when the token permits it.
+
+Markdown shows up to three blockers first. Expand the remaining groups to see
+the rest. Long comments link to the run for details. Markdown omits the target,
+fingerprints, raw exceptions, and request evidence. Check titles, IDs, and
+remediation text are visible, so keep private data out of those fields.
 
 Outside the action, `--summary <file>` appends the same Markdown report to any
 file while the main report still goes to stdout or `--output`:
@@ -76,25 +113,25 @@ file while the main report still goes to stdout or `--output`:
 
 ### Surface findings in the Security tab (SARIF)
 
-Upload SARIF so findings appear in GitHub's **Security → Code scanning** view and
-as inline PR annotations:
+SARIF retains the severity of every finding. Use `runs[0].properties.review`
+for the policy result and `invocations[0].executionSuccessful` for completion.
+Upload the file when it exists, keeping the original exit code on the scan step.
 
 ```yaml
 - name: Pentry scan (SARIF)
   run: npx pentry scan http://localhost:3000 --format sarif --output pentry.sarif
-  continue-on-error: true # let the upload run even if findings fail the gate
 - uses: github/codeql-action/upload-sarif@v3
+  if: always() && hashFiles('pentry.sarif') != ''
   with:
     sarif_file: pentry.sarif
 ```
 
-> Use `continue-on-error: true` on the scan step if you want the SARIF uploaded
-> even when the scan fails the build, then enforce the gate via a separate step
-> or branch protection.
-
 ## GitLab CI
 
-JUnit reports render in GitLab's merge-request widget:
+JUnit uses a failure for each blocker and an error for each check that threw.
+An empty selection produces one configuration error. Accepted and below-threshold
+findings appear in `system-out`. The test count includes one case per finding
+and a case for each check with no findings.
 
 ```yaml
 pentry:
@@ -122,30 +159,22 @@ Point your platform's test-report collector at `pentry-junit.xml`.
 
 ## Running it as part of your test suite
 
-If you already run integration tests in CI, you don't need a separate job.
-Start the app in the test and scan it:
+If you already run integration tests in CI, pass your app straight to `scan({ app })`
+without starting a server manually:
 
 ```ts
-import { afterAll, beforeAll, test } from 'vitest';
+import { test } from 'vitest';
 import { scan } from '@red_official/pentry';
-import { createServer } from '../src/server.js';
-
-let server;
-let url;
-
-beforeAll(async () => {
-  server = createServer();
-  await new Promise((r) => server.listen(0, r));
-  url = `http://localhost:${server.address().port}`;
-});
-
-afterAll(() => server.close());
+import { app } from '../src/app.js';
 
 test('security', async () => {
-  const report = await scan({ target: url });
+  const report = await scan({ app, routes: ['/', { path: '/api/admin', protected: true }] });
   report.assert();
 });
 ```
+
+Works with Node request listeners, Express, Koa, Fastify, Hono/Fetch handlers,
+and `http.Server` instances (already-listening servers are left open).
 
 ## Tips
 

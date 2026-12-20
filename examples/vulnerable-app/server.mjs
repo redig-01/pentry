@@ -20,8 +20,27 @@ const FAKE_GIT_CONFIG = `[core]
 \turl = git@github.com:example/vulnerable-app.git
 `;
 
+const FAKE_NPMRC = `//registry.npmjs.org/:_authToken=npm_demo_token_1234567890
+`;
+
 const GRAPHQL_SCHEMA = {
   data: { __schema: { queryType: { name: 'Query' }, mutationType: { name: 'Mutation' } } },
+};
+
+// Built at runtime so secret scanners don't flag the repo itself.
+const FAKE_STRIPE_KEY = ['sk', 'live', '4eC39HqLyjWDarjtT1zdp7dc'].join('_');
+
+const b64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const jwt = (header, payload, signature = '') =>
+  `${b64url(header)}.${b64url(payload)}.${signature}`;
+
+const SOURCE_MAP = {
+  version: 3,
+  file: 'app.js',
+  sources: ['src/app.ts', 'src/admin/routes.ts'],
+  sourcesContent: ['// admin routes live at /internal/admin', 'export const routes = [];'],
+  names: [],
+  mappings: 'AAAA',
 };
 
 const HARDENING_HEADERS = {
@@ -55,7 +74,14 @@ export function createApp({ hardened = false } = {}) {
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
-    const authed = req.headers.authorization === 'Bearer demo-token';
+    const authHeader = req.headers.authorization;
+    const authed =
+      authHeader === 'Bearer demo-token' ||
+      authHeader === 'Bearer alice-token' ||
+      authHeader === 'Bearer bob-token' ||
+      authHeader === 'Bearer admin-token';
+    const isAlice = authHeader === 'Bearer alice-token';
+    const isAdmin = authHeader === 'Bearer admin-token' || authHeader === 'Bearer demo-token';
 
     const send = (status, type, body, headers = {}) => {
       const base = hardened
@@ -124,9 +150,90 @@ export function createApp({ hardened = false } = {}) {
       const cookie = vulnerable
         ? 'remember_token=r3m3mb3r; Path=/'
         : 'remember_token=r3m3mb3r; Path=/; HttpOnly; SameSite=Lax';
-      return html(200, page('Sign in', '<h1>Sign in</h1><form method="post"></form>'), {
+      // csrf: the form has no token and the cookies have no SameSite.
+      const token = vulnerable ? '' : '<input type="hidden" name="csrf_token" value="t0k3n">';
+      return html(200, page('Sign in', `<h1>Sign in</h1><form method="post">${token}</form>`), {
         'set-cookie': cookie,
       });
+    }
+
+    // open-redirect: next is followed wherever it points.
+    if (path === '/go') {
+      const next = url.searchParams.get('next') ?? '/';
+      const safe = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+      res.writeHead(302, { location: vulnerable ? next : safe, 'cache-control': 'no-store' });
+      return res.end();
+    }
+
+    // host-header: the reset link is built from X-Forwarded-Host / Host.
+    if (path === '/reset') {
+      const host = vulnerable
+        ? (req.headers['x-forwarded-host'] ?? req.headers.host)
+        : 'acme-store.example';
+      return html(
+        200,
+        page(
+          'Reset password',
+          `<p>We sent <a href="http://${host}/reset/confirm?t=abc">a link</a>.</p>`,
+        ),
+      );
+    }
+
+    // template-injection: {{a*b}} in title is evaluated.
+    if (path === '/card') {
+      const title = escapeHtml(url.searchParams.get('title') ?? 'Gift card');
+      const rendered = vulnerable
+        ? title.replace(/\{\{\s*(\d+)\s*\*\s*(\d+)\s*\}\}/g, (_, a, b) => String(a * b))
+        : title;
+      return html(200, page('Card', `<h1>${rendered}</h1>`));
+    }
+
+    // security-headers: CSP allows inline scripts, eval and any https: host.
+    if (path === '/dashboard') {
+      const csp = vulnerable
+        ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:"
+        : HARDENING_HEADERS['content-security-policy'];
+      return html(200, page('Dashboard', '<h1>Dashboard</h1>'), {
+        'content-security-policy': csp,
+      });
+    }
+
+    // sql-injection: a quote in id breaks the query.
+    if (path === '/api/products') {
+      const id = url.searchParams.get('id');
+      if (!id) return json(200, Object.values(ITEMS));
+      if (/['"]/.test(id)) {
+        if (vulnerable) {
+          return json(500, { error: `SQLITE_ERROR: unrecognized token: "'${id}'"` });
+        }
+        return json(404, { error: 'not found' });
+      }
+      return ITEMS[id] ? json(200, ITEMS[id]) : json(404, { error: 'not found' });
+    }
+
+    // cors: the allowlist only checks the prefix, so http://host.evil.example passes.
+    if (path === '/api/orders') {
+      const origin = req.headers.origin ?? '';
+      const own = `http://${req.headers.host}`;
+      const allowed = vulnerable ? origin.startsWith(own) : origin === own;
+      return json(200, [{ id: 1, total: 42 }], {
+        vary: 'Origin',
+        ...(allowed
+          ? { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' }
+          : {}),
+      });
+    }
+
+    // jwt: unsigned, never expires, and carries the password hash.
+    if (path === '/api/token') {
+      const token = vulnerable
+        ? jwt({ alg: 'none', typ: 'JWT' }, { sub: '7', role: 'user', password: 'bcrypt$2b$10$x' })
+        : jwt(
+            { alg: 'HS256', typ: 'JWT' },
+            { sub: '7', role: 'user', exp: 1893456000 },
+            'c2lnbmF0dXJlLW5vdC12ZXJpZmllZC1oZXJl',
+          );
+      return json(200, { token });
     }
 
     // cors: preflight reflects any Origin with credentials.
@@ -165,7 +272,16 @@ export function createApp({ hardened = false } = {}) {
 
     // cache-control: user JSON with no Cache-Control.
     // cors: any Origin reflected with credentials.
+    // jsonp: callback wraps the user's data.
     if (path === '/api/me') {
+      const callback = url.searchParams.get('callback');
+      if (vulnerable && callback) {
+        return send(
+          200,
+          'application/javascript',
+          `/**/${callback}(${JSON.stringify(SESSION_USER)})`,
+        );
+      }
       if (vulnerable) {
         const origin = req.headers.origin;
         return send(200, 'application/json', JSON.stringify(SESSION_USER), {
@@ -192,6 +308,42 @@ export function createApp({ hardened = false } = {}) {
     if (path === '/api/account') {
       if (authed) return json(200, SESSION_USER);
       return json(401, { error: 'unauthorized' });
+    }
+
+    // nosql-injection: accepts Mongo-style {$ne} objects instead of validating strings.
+    if (path === '/api/auth/login' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        let data;
+        try {
+          data = JSON.parse(body || '{}');
+        } catch {
+          return json(400, { error: 'invalid JSON' });
+        }
+        const { username, password } = data ?? {};
+        const matches = (val, expected) => {
+          if (typeof val === 'string') return val === expected;
+          if (vulnerable && val && typeof val === 'object' && '$ne' in val) {
+            return val.$ne !== expected;
+          }
+          return false;
+        };
+        if (matches(username, 'admin') && matches(password, 's3cr3t-pw')) {
+          return json(200, { token: 'demo-session', user: 'admin' });
+        }
+        return json(401, { error: 'invalid credentials' });
+      });
+      return;
+    }
+
+    // access-control (BOLA/IDOR): invoice belongs to alice; vulnerable lets bob read it.
+    if (path === '/api/invoices/1') {
+      if (!authed) return json(401, { error: 'unauthorized' });
+      if (vulnerable || isAlice || isAdmin) {
+        return json(200, { id: 1, owner: 'alice', total: 249 });
+      }
+      return json(403, { error: 'forbidden' });
     }
 
     // error-disclosure: unknown IDs crash and return the stack trace.
@@ -224,8 +376,23 @@ export function createApp({ hardened = false } = {}) {
     // exposed-resources
     if (vulnerable && path === '/.env') return send(200, 'text/plain', FAKE_ENV);
     if (vulnerable && path === '/.git/config') return send(200, 'text/plain', FAKE_GIT_CONFIG);
+    if (vulnerable && path === '/.git/HEAD')
+      return send(200, 'text/plain', 'ref: refs/heads/main\n');
+    if (vulnerable && path === '/backup.sql') {
+      return send(200, 'application/sql', '-- MySQL dump 10.13\nCREATE TABLE users (id int);\n');
+    }
+    if (vulnerable && path === '/.npmrc') {
+      return send(200, 'text/plain', FAKE_NPMRC);
+    }
 
-    if (path === '/app.js') return send(200, 'text/javascript', 'console.log("hi")');
+    // secrets: a live Stripe key in the bundle. source-maps: the map is public.
+    if (path === '/app.js') {
+      const code = vulnerable
+        ? `const stripe = Stripe("${FAKE_STRIPE_KEY}");\n//# sourceMappingURL=app.js.map\n`
+        : 'console.log("hi")\n';
+      return send(200, 'text/javascript', code);
+    }
+    if (vulnerable && path === '/app.js.map') return json(200, SOURCE_MAP);
 
     // decoy: SPA fallback returns 200 for every unknown path, /.env included.
     return html(200, page('Acme Store', '<div id="root">Page not found</div>'));

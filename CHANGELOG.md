@@ -4,7 +4,131 @@ All notable changes to Pentry are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-19
+
+### Added
+
+- **Ten new checks**, all on by default:
+  - `template-injection`: template arithmetic (`{{1337*1337}}` and the EJS, ERB,
+    Pug and `${}` forms) that comes back evaluated.
+  - `sql-injection`: database errors caused by a quote character (MySQL,
+    PostgreSQL, SQLite, SQL Server, Oracle, SQL syntax errors from common ORMs).
+    Error-based only.
+  - `nosql-injection`: MongoDB-style `$ne` operator errors and `401`/`403`/`404`
+    -> `200` differential bypasses in JSON bodies and GET query strings.
+  - `open-redirect`: redirect parameters that send the browser to an external
+    host, including protocol-relative `//host` bypasses and meta refresh.
+  - `host-header`: `Host` or `X-Forwarded-Host` used to build links or redirects.
+  - `jsonp`: endpoints that wrap responses in a caller-chosen callback.
+  - `csrf`: same-origin POST forms with no anti-CSRF token when cookies lack
+    SameSite (or when cookie-based auth is configured without SameSite observed).
+  - `jwt`: unsigned (`alg: none`) tokens, tokens with no expiry, and sensitive
+    claims, in cookies, responses, and configured `auth` / `identities`, plus
+    active `alg: none` and tampered-signature forgery verification on protected
+    and allow-listed routes.
+  - `secrets`: private keys and AWS, Stripe, GitHub, Slack, npm, SendGrid,
+    OpenAI, Anthropic and Google keys in pages and same-origin scripts. Values
+    are masked in reports.
+  - `source-maps`: public `.map` files for same-origin scripts.
+- **In-process app scanning (`app`)**: pass a Node request listener, Express,
+  Koa, or Fastify app, `http.Server`, or WinterCG/Hono `{ fetch }` handler
+  directly to `scan({ app })`. Ephemeral servers bind on `127.0.0.1:0` and
+  report a stable `http://app.localhost` target for repeatable baselines.
+- **Dynamic auth factories**: `auth` and `identities` entries accept async
+  functions `(baseUrl) => AuthConfig | Promise<AuthConfig>` for minting fresh
+  credentials after an in-process app starts.
+- **Opt-in HTML crawler (`crawl`)**: follow same-origin `<a href>` and `<form>`
+  elements from GET routes (default cap: 25 pages), skipping logout and static
+  asset paths.
+- **Multi-role authorization (`identities`, `allow`, `deny`)**: test RBAC, BFLA,
+  and BOLA/IDOR rules across named identities and `'anonymous'`, plus verify
+  allowed identities succeed (including flagging `5xx`). Denied identities run
+  before allowed identities so `DELETE` routes stay intact during unauthorized
+  probes, and `401`/`403` denials also probe `HEAD` and
+  `X-HTTP-Method-Override` bypasses (with a plain `POST` control).
+- **Authenticated scanning & credential redaction**: `observe()` and active
+  probes now attach the route's first non-anonymous `allow` identity or
+  `config.auth`. Sensitive request headers and `Set-Cookie` response values are
+  masked as `[redacted]` in finding evidence, and JWT findings omit response
+  `bodySnippet`.
+- **JSON API probing & strict-validator fallback**: `POST`/`PUT`/`PATCH` probes
+  send both `application/json` and `application/x-www-form-urlencoded` (or the
+  route's `contentType`), fall back to single-parameter probes on `400`/`422`,
+  and probe trailing numeric/UUID path segments for `sql-injection` and
+  `template-injection`.
+- **`discoverHonoRoutes` and `pathParams`**: auto-detected by `discoverRoutes`,
+  OpenAPI `security` maps to `protected: true`, and all discovery adapters
+  accept `{ pathParams }` to seed concrete IDs (e.g. UUIDs).
+- **CLI & GitHub Action parity**: added `--header`, `--cookie`,
+  `PENTRY_AUTH_HEADER` / `PENTRY_AUTH_COOKIE`, `--passive`, `--list-checks`,
+  `--crawl`, `--max-pages`, config `app` support (overridden when a CLI target
+  is passed), and Action inputs `allow-external`, `only`, `exclude`, and
+  `passive`.
+- `cookies` flags `SameSite=None` without `Secure`.
+- `cors` also tries `Origin: null`, look-alike origins (catching allowlists
+  matched with `startsWith`/`endsWith`), and missing `Vary: Origin` on dynamic
+  CORS responses.
+- `security-headers` flags a CSP that allows `'unsafe-inline'`, `'unsafe-eval'`
+  or any-host script sources.
+- `exposed-resources` checks 12 more universal/Node-relevant paths (`.git/HEAD`,
+  `.env.*`, `.npmrc`, `.htpasswd`, `.aws/credentials`, `.vscode/sftp.json`, SQL
+  dumps, and `.DS_Store`), each matched on its content.
+- `transport-security` flags HTTPS pages with forms that post to `http://`.
+
+### Fixed
+
+- `discoverRoutes` now accepts callable Express 4/5 apps, extracts Express 5
+  mounted router prefixes from `rawPath`, and detects Hono apps before Express
+  when both expose a `router` property.
+- Passive checks (`observeRoutes`) skip `DELETE` routes so they cannot race
+  with `access-control` and mutate state concurrently.
+- `scan({ app: listeningServer, baseline })` resolves the listening server URL
+  up front so baseline target validation stays consistent.
+- Ephemeral `app` targets rewrite `evidence.request.url` alongside
+  `finding.target`, preventing dead random ports in JSON reports and duplicate
+  `Target` rows in HTML reports.
+- `access-control` now flags only `2xx` responses for denied identities instead
+  of treating `404`/`400`/`405` as auth bypasses.
+- `reflected-input` detects unencoded reflection even when the same parameter is
+  also escaped elsewhere on the page, and detects double-quoted attribute
+  breakout.
+- `sql-injection` no longer false-positives on parameterized
+  `PrismaClientKnownRequestError` validation errors.
+- `open-redirect` also sends protocol-relative `//host` probes on declared
+  custom parameters.
+- `csrf` skips forms whose `action` points to another origin.
+
+### Changed
+
+- Active checks run routes concurrently through a shared HTTP semaphore capped at
+  `config.concurrency` and skip static asset extensions.
+- Removed `vulnerable-libraries` and non-Node `exposed-resources` probes
+  (`wp-config.php.bak`, `actuator/*`, `server-status`, `phpinfo.php`,
+  `debug/pprof/`, `elmah.axd`) to keep built-in checks focused and high-signal.
+- A full scan sends 555 requests against the demo app's 20 routes (including
+  JSON/form body probes, multi-role access-control, HEAD bypass, and NoSQL
+  injection checks). Use `--only`, `--passive`, or `exclude` to trim it.
+- Requests that set a `Host` header go through `node:http`, because `fetch`
+  drops it.
+
+### CI and reports
+
+- `report.review()` gives CI a single decision with the threshold, completed checks,
+  blockers, below-threshold findings, and accepted findings.
+- Version 2 baselines count missing fingerprints when a complete run covers
+  the same scope. Older snapshots still accept matching findings.
+- PR comments show the first three blockers, group the remaining findings,
+  and link to the workflow run. Fork PRs keep the job summary.
+- A check that throws or an empty selection makes the run incomplete. The CLI
+  exits with `2` and both test matchers fail. Blocking findings still exit with `1`
+  on completed runs.
+- JUnit separates execution errors from policy failures. JSON schema version 2
+  includes the review and each finding's disposition. SARIF keeps original
+  severity and reports whether execution completed.
+- The Action uses the configured threshold, falling back to `medium`. Set
+  `fail-on: high` to keep the previous default.
+- Generated tests read the project config. Missing or invalid explicit baselines,
+  invalid thresholds and unknown check selections now stop the run.
 
 ## [1.1.2] - 2026-12-14
 
@@ -170,7 +294,7 @@ Initial development release (pre-1.0, not published to npm).
 - Custom check support via the `Check` interface.
 - Zero runtime dependencies.
 
-[Unreleased]: https://github.com/redig-01/pentry/compare/v1.1.2...HEAD
+[1.2.0]: https://github.com/redig-01/pentry/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/redig-01/pentry/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/redig-01/pentry/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/redig-01/pentry/compare/v1.0.0...v1.1.0

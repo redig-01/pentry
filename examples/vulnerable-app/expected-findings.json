@@ -38,6 +38,12 @@
       "title": "Missing Cross-Origin-Opener-Policy header"
     },
     {
+      "check": "security-headers",
+      "severity": "medium",
+      "path": "/dashboard",
+      "title": "Content-Security-Policy does not stop script injection"
+    },
+    {
       "check": "cookies",
       "severity": "medium",
       "path": "/",
@@ -99,6 +105,12 @@
     },
     {
       "check": "cors",
+      "severity": "high",
+      "path": "/api/orders",
+      "title": "CORS allowlist accepts look-alike origins"
+    },
+    {
+      "check": "cors",
       "severity": "critical",
       "path": "/api/feedback",
       "title": "CORS reflects arbitrary origin with credentials"
@@ -116,6 +128,12 @@
       "title": "Protected route reachable without authentication: /api/admin"
     },
     {
+      "check": "access-control",
+      "severity": "high",
+      "path": "/api/invoices/1",
+      "title": "Broken authorization: \"bob\" can access /api/invoices/1"
+    },
+    {
       "check": "reflected-input",
       "severity": "high",
       "path": "/search",
@@ -126,6 +144,72 @@
       "severity": "high",
       "path": "/greet",
       "title": "Reflected input without output encoding: /greet"
+    },
+    {
+      "check": "template-injection",
+      "severity": "high",
+      "path": "/card",
+      "title": "Server-side template injection: /card"
+    },
+    {
+      "check": "sql-injection",
+      "severity": "high",
+      "path": "/api/products",
+      "title": "SQL injection: database error from /api/products"
+    },
+    {
+      "check": "nosql-injection",
+      "severity": "critical",
+      "path": "/api/auth/login",
+      "title": "NoSQL injection: operator bypass on POST /api/auth/login"
+    },
+    {
+      "check": "open-redirect",
+      "severity": "medium",
+      "path": "/go",
+      "title": "Open redirect: /go"
+    },
+    {
+      "check": "host-header",
+      "severity": "medium",
+      "path": "/reset",
+      "title": "X-Forwarded-Host header is trusted when building URLs"
+    },
+    {
+      "check": "host-header",
+      "severity": "medium",
+      "path": "/reset",
+      "title": "Host header is trusted when building URLs"
+    },
+    {
+      "check": "jsonp",
+      "severity": "medium",
+      "path": "/api/me",
+      "title": "JSONP callback accepted: /api/me"
+    },
+    {
+      "check": "csrf",
+      "severity": "medium",
+      "path": "/login",
+      "title": "POST form without CSRF token: /login"
+    },
+    {
+      "check": "jwt",
+      "severity": "high",
+      "path": "/api/token",
+      "title": "JWT is unsigned (alg: none)"
+    },
+    {
+      "check": "jwt",
+      "severity": "low",
+      "path": "/api/token",
+      "title": "JWT has no expiry"
+    },
+    {
+      "check": "jwt",
+      "severity": "medium",
+      "path": "/api/token",
+      "title": "JWT payload contains sensitive data"
     },
     {
       "check": "error-disclosure",
@@ -150,6 +234,36 @@
       "severity": "high",
       "path": "/.git/config",
       "title": "Sensitive file exposed: /.git/config"
+    },
+    {
+      "check": "exposed-resources",
+      "severity": "high",
+      "path": "/.git/HEAD",
+      "title": "Sensitive file exposed: /.git/HEAD"
+    },
+    {
+      "check": "exposed-resources",
+      "severity": "high",
+      "path": "/.npmrc",
+      "title": "Sensitive file exposed: /.npmrc"
+    },
+    {
+      "check": "exposed-resources",
+      "severity": "high",
+      "path": "/backup.sql",
+      "title": "Sensitive file exposed: /backup.sql"
+    },
+    {
+      "check": "secrets",
+      "severity": "critical",
+      "path": "/app.js",
+      "title": "Stripe live secret key exposed in /app.js"
+    },
+    {
+      "check": "source-maps",
+      "severity": "medium",
+      "path": "/app.js.map",
+      "title": "Source map published: /app.js.map"
     },
     {
       "check": "graphql-introspection",

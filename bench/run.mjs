@@ -20,7 +20,7 @@ const JSON_OUT = flag('--json', undefined);
 
 const readJson = (rel) => JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8'));
 const expected = readJson('../examples/vulnerable-app/expected-findings.json').findings;
-const { routes } = readJson('../examples/vulnerable-app/pentry.config.json');
+const { routes, identities } = readJson('../examples/vulnerable-app/pentry.config.json');
 const pkg = readJson('../package.json');
 
 async function startApp(hardened, latency) {
@@ -63,7 +63,10 @@ async function runMode(hardened, concurrency, latency = 0) {
   for (let i = 0; i < RUNS; i++) {
     const app = await startApp(hardened, latency);
     const t0 = performance.now();
-    last = await scan({ target: app.url, routes, concurrency }, { logger: silentLogger });
+    last = await scan(
+      { target: app.url, routes, identities, concurrency },
+      { logger: silentLogger },
+    );
     times.push(performance.now() - t0);
     requests = app.stats.requests;
     peak = Math.max(peak, app.stats.peak);

@@ -19,7 +19,10 @@ const expected = JSON.parse(
 ) as Expected;
 const config = JSON.parse(
   readFileSync(new URL('../examples/vulnerable-app/pentry.config.json', import.meta.url), 'utf8'),
-) as { routes: Array<string | { path: string; method?: string; protected?: boolean }> };
+) as {
+  routes: Array<string | { path: string; method?: string; protected?: boolean; allow?: string[] }>;
+  identities?: Record<string, { headers?: Record<string, string>; cookie?: string }>;
+};
 
 let server: Server | undefined;
 
@@ -33,7 +36,7 @@ async function scanApp(hardened: boolean) {
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   return scan(
-    { target: `http://127.0.0.1:${port}`, routes: config.routes },
+    { target: `http://127.0.0.1:${port}`, routes: config.routes, identities: config.identities },
     { logger: silentLogger },
   );
 }

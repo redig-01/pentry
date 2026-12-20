@@ -25,32 +25,67 @@ const report = await scan(
 
 ### `ScanOptions`
 
-| Field           | Type          | Description                                                       |
-| --------------- | ------------- | ----------------------------------------------------------------- |
-| `checks`        | `Check[]`     | Extra custom checks to run.                                       |
-| `replaceChecks` | `boolean`     | Run only `checks`, skipping the built-ins.                        |
-| `logger`        | `Logger`      | Custom logger. Pass `silentLogger` to silence output.             |
-| `baseline`      | `Set<string>` | Baselined fingerprints. Overrides loading from `config.baseline`. |
+| Field           | Type       | Description                                                                       |
+| --------------- | ---------- | --------------------------------------------------------------------------------- |
+| `checks`        | `Check[]`  | Extra custom checks to run.                                                       |
+| `replaceChecks` | `boolean`  | Run only `checks`, skipping the built-ins.                                        |
+| `logger`        | `Logger`   | Custom logger. Pass `silentLogger` to silence output.                             |
+| `baseline`      | `Baseline` | A `BaselineFile` or a `Set<string>` of fingerprints. Overrides `config.baseline`. |
 
 ## `ScanReport`
 
 The object returned by `scan`.
 
-| Member                | Type              | Description                                                                     |
-| --------------------- | ----------------- | ------------------------------------------------------------------------------- |
-| `findings`            | `Finding[]`       | All findings (after `ignore` filtering, baselined included).                    |
-| `baseline`            | `Set<string>`     | Fingerprints accepted via the baseline.                                         |
-| `ok`                  | `boolean`         | `true` if no new (non-baselined) finding is at/above `failOn`.                  |
-| `summary()`           | `SeveritySummary` | Counts by severity (baselined included).                                        |
-| `blockingCount()`     | `number`          | New findings at/above `failOn`.                                                 |
-| `newFindings()`       | `Finding[]`       | Findings not in the baseline. Only these can fail a run.                        |
-| `baselinedFindings()` | `Finding[]`       | Findings accepted by the baseline.                                              |
-| `isBaselined(f)`      | `boolean`         | Whether a finding is in the baseline.                                           |
-| `bySeverity(sev)`     | `Finding[]`       | Findings of a given severity.                                                   |
-| `failureSummary()`    | `string`          | Human-readable reason the run failed, or `''` if it passed.                     |
-| `assert()`            | `void`            | Throws an error with `failureSummary()` if `!ok`.                               |
-| `format(fmt?)`        | `string`          | Render as `console` (default), `json`, `sarif`, `junit`, `markdown`, or `html`. |
-| `toJSON()`            | `unknown`         | The JSON report as an object.                                                   |
+| Member                   | Type                | Description                                                                     |
+| ------------------------ | ------------------- | ------------------------------------------------------------------------------- |
+| `findings`               | `Finding[]`         | All findings (after `ignore` filtering, baselined included).                    |
+| `baseline`               | `Set<string>`       | Fingerprints accepted via the baseline.                                         |
+| `ok`                     | `boolean`           | True for a completed run with no blocking findings.                             |
+| `status`                 | `ReportStatus`      | `passed`, `failed`, or `incomplete`.                                            |
+| `exitCode`               | `0 \| 1 \| 2`       | The CLI result for this report, in the same order as `status`.                  |
+| `complete`               | `boolean`           | At least one check was selected and every selected check returned.              |
+| `execution`              | `Execution`         | Counts of selected and completed checks, plus failed check IDs.                 |
+| `checkIds`               | `readonly string[]` | Selected check IDs in registration order.                                       |
+| `scope`                  | `string`            | Digest of the settings used for baseline comparison.                            |
+| `comparison`             | `ComparisonStatus`  | `none`, `matched`, `legacy`, `scope-changed`, or `incomplete`.                  |
+| `review()`               | `Review`            | Status, threshold, execution, comparison and finding counts.                    |
+| `disposition(f)`         | `Disposition`       | `blocking`, `advisory`, or `accepted`.                                          |
+| `orderedFindings()`      | `Finding[]`         | A copy sorted by disposition, then highest severity first.                      |
+| `resolvedFingerprints()` | `string[] \| null`  | Missing baseline fingerprints when comparable, otherwise `null`.                |
+| `summary()`              | `SeveritySummary`   | Counts by severity (baselined included).                                        |
+| `blockingCount()`        | `number`            | New findings at/above `failOn`.                                                 |
+| `newFindings()`          | `Finding[]`         | Findings not in the baseline. Only these can fail a run.                        |
+| `baselinedFindings()`    | `Finding[]`         | Findings accepted by the baseline.                                              |
+| `isBaselined(f)`         | `boolean`           | Whether a finding is in the baseline.                                           |
+| `bySeverity(sev)`        | `Finding[]`         | Findings of a given severity.                                                   |
+| `failureSummary()`       | `string`            | Human-readable reason the run failed, or `''` if it passed.                     |
+| `assert()`               | `void`              | Throws an error with `failureSummary()` if `!ok`.                               |
+| `format(fmt?)`           | `string`            | Render as `console` (default), `json`, `sarif`, `junit`, `markdown`, or `html`. |
+| `toJSON()`               | `JsonReport`        | A separate copy of the JSON report, including evidence.                         |
+
+### JSON reports
+
+In schema version 2, `summary` still counts all findings by severity. Read
+`review` for the build decision. Every entry in `findings` has a `disposition`.
+The output puts blockers first and leaves the order of `report.findings` intact.
+
+For example, `report.review()` can return the following object.
+
+```json
+{
+  "status": "failed",
+  "threshold": "medium",
+  "execution": { "selected": 13, "completed": 13, "failed": [] },
+  "comparison": "matched",
+  "blocking": 1,
+  "advisory": 0,
+  "accepted": 20,
+  "resolved": 3
+}
+```
+
+`blocking + advisory + accepted` equals `total`. Resolved fingerprints belong
+to the baseline only. See [how to interpret the counts](./ci-integration.md#read-the-summary).
 
 ## `Scanner`
 
@@ -95,27 +130,37 @@ load under a TypeScript-aware runtime such as `tsx` or Vitest.
 
 ```ts
 loadBaseline(path: string): Set<string>;
+readBaseline(path: string): BaselineFile;
 createBaseline(report: ScanReport, createdAt: string): BaselineFile;
 writeBaseline(path: string, baseline: BaselineFile): void;
 ```
 
-`loadBaseline` returns an empty set if the file doesn't exist.
+`readBaseline` requires a valid file. Pass the returned object as
+`options.baseline` to keep its target and scope information. The older
+`loadBaseline` helper returns fingerprints only and an empty set for a missing
+file. A set can accept findings but gives no resolution count.
+
+`createBaseline` requires a complete report and writes version 2 data.
 `DEFAULT_BASELINE_PATH` is `pentry-baseline.json`.
 
 ## Route discovery
 
 ```ts
-discoverRoutes(input: unknown): RouteSpec[];
-discoverExpressRoutes(app): RouteSpec[];
-discoverOpenApiRoutes(spec): RouteSpec[];
+discoverRoutes(input: unknown, options?: DiscoverOptions): RouteSpec[];
+discoverExpressRoutes(app, options?: DiscoverOptions): RouteSpec[];
+discoverHonoRoutes(app, options?: DiscoverOptions): RouteSpec[];
+discoverOpenApiRoutes(spec, options?: DiscoverOptions): RouteSpec[];
 ```
 
-`discoverOpenApiRoutes` also sets each route's `params` from the spec's query,
-form and request-body fields, which `reflected-input` uses as injection points.
+Pass `{ pathParams: { id: '<real-id>' } }` to seed concrete IDs (such as UUIDs)
+instead of the default `1`. `discoverOpenApiRoutes` sets each route's `params`
+from the spec's query, form, and request-body fields, and sets `protected: true`
+when top-level or operation `security` is non-empty (unless overridden with
+`security: []`).
 
-Turn an Express app or an OpenAPI/Swagger document into `routes` for `scan`.
-`discoverRoutes` detects which one it was given and throws otherwise. Express
-mount-prefix recovery is best-effort.
+Turn an Express app, Hono app, or OpenAPI/Swagger document into `routes` for
+`scan`. `discoverRoutes` detects which one it was given and throws otherwise.
+Express mount-prefix recovery is best-effort.
 
 ```ts
 const routes = discoverExpressRoutes(app);
@@ -126,9 +171,9 @@ const report = await scan({ target: 'http://localhost:3000', routes });
 
 ### `scaffoldInit(cwd?, target?)`
 
-Writes `pentry.config.json` and `pentry.security.test.mjs` for the detected test
-runner (Vitest, Jest, or `node:test`). Never overwrites existing files. Returns
-`{ created, skipped, runner }`. This is what `pentry init` calls.
+Creates a starter config if none exists and a `pentry.security.test.mjs` for
+Vitest, Jest, or `node:test`. The test loads the config next to it on each run.
+Existing files are preserved. Returns `{ created, skipped, runner }`.
 
 ## Test matchers
 
@@ -145,6 +190,8 @@ expect(report).toBeSecure(); // no new findings at/above failOn
 expect(report).toHaveNoFindingsAbove('high'); // no new findings at/above 'high'
 ```
 
+Both matchers fail on an incomplete report, even if the findings list is empty.
+
 ## Checks
 
 ### `builtInChecks`
@@ -159,7 +206,10 @@ Individual checks are also exported by name: `securityHeadersCheck`,
 `cookiesCheck`, `cacheControlCheck`, `infoDisclosureCheck`,
 `subresourceIntegrityCheck`, `corsCheck`, `transportSecurityCheck`,
 `httpMethodsCheck`, `accessControlCheck`, `reflectedInputCheck`,
-`errorDisclosureCheck`, `exposedResourcesCheck`, `graphqlIntrospectionCheck`.
+`errorDisclosureCheck`, `exposedResourcesCheck`, `graphqlIntrospectionCheck`,
+`templateInjectionCheck`, `sqlInjectionCheck`, `nosqlInjectionCheck`,
+`openRedirectCheck`, `hostHeaderCheck`, `jsonpCheck`, `csrfCheck`, `jwtCheck`,
+`secretsCheck`, `sourceMapsCheck`.
 
 ## Logging
 
@@ -180,11 +230,14 @@ A `Logger` that discards all output. Useful in libraries and tests.
 
 ## Types
 
-The package exports all public types, including: `PentryConfig`,
+The package exports all public types, including: `PentryConfig`, `AppTarget`,
+`FastifyLikeApp`, `NodeRequestListener`, `FetchHandler`, `AuthProvider`,
+`CrawlConfig`, `CrawlOptions`, `DiscoverOptions`,
 `ResolvedConfig`, `RouteSpec`, `ResolvedRoute`, `AuthConfig`, `CheckOverride`, `IgnoreRule`,
 `Check`, `CheckContext`, `Finding`, `FindingInput`, `Evidence`,
 `RequestEvidence`, `ResponseEvidence`, `Severity`, `SeveritySummary`,
 `HttpClient`, `HttpRequestOptions`, `HttpResponse`, `Logger`, `ScanOptions`,
-`ScanReportOptions`, `ReportFormat`, `BaselineFile`, `InitResult`.
+`ScanReportOptions`, `ReportFormat`, `ReportStatus`, `Execution`, `Review`,
+`Disposition`, `JsonReport`, `Baseline`, `BaselineFile`, `ComparisonStatus`, `InitResult`.
 
 See the [type definitions](../src/types.ts) for full detail.

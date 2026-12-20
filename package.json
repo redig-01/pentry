@@ -1,6 +1,6 @@
 {
   "name": "@red_official/pentry",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Security regression testing for Node.js web apps and APIs. Run tests with Vitest, Jest or GitHub Actions. Zero runtime dependencies.",
   "keywords": [
     "security",
@@ -29,7 +29,7 @@
     "regression-testing"
   ],
   "license": "MIT",
-  "author": "",
+  "author": "redig-01",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/redig-01/pentry.git"
@@ -54,7 +54,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "pentry": "./dist/cli.js"
+    "pentry": "dist/cli.js"
   },
   "files": [
     "dist",

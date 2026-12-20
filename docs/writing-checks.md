@@ -77,15 +77,22 @@ await scan({ target: '…' }, { checks: [noCacheControl], replaceChecks: true })
 
 Your `run` receives everything it needs:
 
-| Field            | Purpose                                                                     |
-| ---------------- | --------------------------------------------------------------------------- |
-| `http`           | HTTP client (`get`, `request`, `resolve`) that captures evidence            |
-| `config`         | The resolved configuration                                                  |
-| `baseUrl`        | Parsed base URL (`URL` object)                                              |
-| `routes`         | Normalized routes to test                                                   |
-| `observe(route)` | The route's normal response, fetched once per scan and shared by all checks |
-| `log`            | Logger (`info` / `warn` / `debug`)                                          |
-| `finding(input)` | Builds a `Finding`, filling in `checkId` and a stable `fingerprint`         |
+| Field            | Purpose                                                                                            |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
+| `http`           | HTTP client (`get`, `request`, `resolve`). Supports `includeAuth` and `identity`; redacts secrets. |
+| `config`         | The resolved configuration                                                                         |
+| `baseUrl`        | Parsed runtime base URL (`URL` object)                                                             |
+| `routes`         | Normalized routes to test (including crawled routes when `crawl` is enabled)                       |
+| `observe(route)` | The route's normal response, fetched once per route/identity with default route auth and shared.   |
+| `log`            | Logger (`info` / `warn` / `debug`)                                                                 |
+| `finding(input)` | Builds a `Finding`, filling in `checkId` and a stable `fingerprint`                                |
+
+`ctx.http.request()` enforces a shared concurrency semaphore capped at
+`config.concurrency`, redacts sensitive request headers (`authorization`,
+`cookie`, `proxy-authorization`, `x-api-key`) and `Set-Cookie` response values
+in `evidence`, and attaches credentials only when `includeAuth: true` or
+`identity` is passed. `ctx.observe(route)` attaches the route's first
+non-anonymous `allow` identity (or `config.auth`, else anonymous).
 
 ## Guidelines for good checks
 

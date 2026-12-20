@@ -6,9 +6,16 @@
     "/greet",
     "/profile",
     "/login",
+    "/go",
+    "/reset",
+    "/card",
+    "/dashboard",
     "/api/me",
     "/api/public",
     "/api/items",
+    "/api/products",
+    "/api/orders",
+    "/api/token",
     {
       "path": "/api/feedback",
       "method": "POST"
@@ -20,7 +27,34 @@
     {
       "path": "/api/account",
       "protected": true
+    },
+    {
+      "path": "/api/invoices/1",
+      "allow": ["alice", "admin"]
+    },
+    {
+      "path": "/api/auth/login",
+      "method": "POST",
+      "contentType": "json",
+      "params": ["username", "password"]
     }
   ],
+  "identities": {
+    "alice": {
+      "headers": {
+        "authorization": "Bearer alice-token"
+      }
+    },
+    "bob": {
+      "headers": {
+        "authorization": "Bearer bob-token"
+      }
+    },
+    "admin": {
+      "headers": {
+        "authorization": "Bearer admin-token"
+      }
+    }
+  },
   "failOn": "high"
 }

@@ -48,14 +48,41 @@ test('no security regressions', async () => {
 });
 ```
 
-By default, `report.assert()` throws on medium or higher findings. The same
-pattern works with Jest and `node:test`. The CLI exits with code 1 when new
-findings reach the configured [failure threshold](./docs/configuration.md).
+By default, `report.assert()` throws on new findings rated medium or higher.
+It also throws if no checks ran or a check failed to finish. The same pattern
+works with Jest and `node:test`.
 
-### Check a private route
+### Test your app in-process (no server startup)
 
-Tell Pentry which routes require authentication. It checks whether a visitor
-without credentials can still access them.
+Pass a Node request listener, Express, Koa, Fastify, or Hono app directly with
+`app`, and verify multi-role RBAC/BOLA rules with `identities`, `allow`, and `deny`.
+
+```ts
+import { test } from 'vitest';
+import { scan } from '@red_official/pentry';
+import { app } from '../src/app.js';
+
+test('no security or authorization regressions', async () => {
+  const report = await scan({
+    app,
+    identities: {
+      alice: { headers: { Authorization: 'Bearer alice-test-token' } },
+      bob: { headers: { Authorization: 'Bearer bob-test-token' } },
+      admin: { headers: { Authorization: 'Bearer admin-test-token' } },
+    },
+    routes: [
+      '/',
+      { path: '/api/admin', allow: ['admin'] },
+      { path: '/api/invoices/1', allow: ['alice', 'admin'] },
+    ],
+    failOn: 'high',
+  });
+
+  report.assert();
+});
+```
+
+Or point Pentry at a running server:
 
 ```ts
 const report = await scan({
@@ -67,11 +94,14 @@ const report = await scan({
 report.assert();
 ```
 
-For larger apps, [discover routes](./docs/api.md) from Express or an OpenAPI document.
+`identities` and `auth` also accept async factories `(baseUrl) => Promise<AuthConfig>`
+for minting fresh tokens/cookies after an in-process app starts. For larger apps,
+[discover routes](./docs/api.md) from Express, Hono, or an OpenAPI document, or
+enable `crawl: true` to follow same-origin links and forms.
 
 ## Demo
 
-Watch Pentry scan the same local app twice. The first run finds 26 issues.
+Watch Pentry scan the same local app twice. The first run finds 45 issues.
 The second runs against the hardened version on port 4001 and finds none.
 
 [![Terminal recording of Pentry scanning the demo app before and after fixes](https://raw.githubusercontent.com/redig-01/pentry/main/docs/demo.gif)](./docs/demo.gif)
@@ -92,21 +122,32 @@ Keep the vulnerable server local.
 
 ## What Pentry checks
 
-| Area                 | Examples                                                                       |
-| -------------------- | ------------------------------------------------------------------------------ |
-| Access and data      | Unprotected routes, exposed files, cacheable private responses                 |
-| Browser security     | Missing headers, unsafe cookies, CORS, mixed content, missing integrity hashes |
-| Input and errors     | Unescaped reflected input, stack traces                                        |
-| Server configuration | Version banners, HTTP method handling, GraphQL introspection                   |
+| Area                 | Examples                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| Access and data      | Unprotected routes, exposed config files and backups, cacheable private responses           |
+| Injection            | Reflected XSS, template injection, SQL errors, NoSQL `$ne`, open redirects, Host header     |
+| Browser security     | Missing or weak headers and CSP, unsafe cookies, CORS, CSRF, JSONP, mixed content           |
+| Secrets and code     | Keys and tokens in pages and bundles, weak JWTs, public source maps                         |
+| Server configuration | Version banners, stack traces, HTTP method handling, debug endpoints, GraphQL introspection |
 
-The [13 built-in checks](./docs/checks.md) include severity levels and suggested
+The [23 built-in checks](./docs/checks.md) include severity levels and suggested
 fixes. You can also [write a check](./docs/writing-checks.md) for your own app.
 
 ## CI and reports
 
-The CLI prints a readable report by default. Choose JSON, SARIF, JUnit, Markdown,
-or HTML for other tools. To upload results to GitHub code scanning even when a
-finding fails the build, add these steps after starting your app.
+With a [reviewed baseline](./docs/configuration.md#baselines), the PR summary
+puts new blockers first. Here's an example of a failed run.
+
+> **1 new blocker** · 23 of 23 checks completed · Threshold: medium
+>
+> 1 blocking · 0 below threshold · 20 accepted · 3 resolved vs baseline
+
+The CLI exits with `0` for a pass, `1` for a blocking finding, and `2` for an
+incomplete run or invalid input. JUnit records incomplete runs as errors.
+The [CI guide](./docs/ci-integration.md) explains the counts and PR comments.
+
+For GitHub code scanning, add these steps after starting your app. The upload
+still runs when a finding fails the build.
 
 ```yaml
 - name: Run Pentry
@@ -118,8 +159,7 @@ finding fails the build, add these steps after starting your app.
     sarif_file: pentry.sarif
 ```
 
-See the [CI guide](./docs/ci-integration.md) for workflow permissions, the
-Pentry GitHub Action, GitLab, and JUnit.
+The CLI also writes console, JSON, JUnit, Markdown, and standalone HTML reports.
 
 ## Responsible use
 
