@@ -1,5 +1,10 @@
 import type { Check, CheckContext, Finding, HttpRequestOptions } from '../types.js';
-import { BODY_METHODS } from './shared.js';
+import {
+  BODY_METHODS,
+  defaultAuthForRoute,
+  isInjectableRoute,
+  mapWithConcurrency,
+} from './shared.js';
 
 const SIGNATURES: Array<{ stack: string; pattern: RegExp }> = [
   { stack: 'Node.js', pattern: /\bat\s+[\w.<>]+\s+\(.*:\d+:\d+\)/ },
@@ -18,17 +23,17 @@ export const errorDisclosureCheck: Check = {
   severity: 'medium',
   passive: false,
   async run(ctx: CheckContext): Promise<Finding[]> {
-    const findings: Finding[] = [];
-    const seen = new Set<string>();
-
-    for (const route of ctx.routes) {
+    const routes = ctx.routes.filter(isInjectableRoute);
+    const perRoute = await mapWithConcurrency(routes, ctx.config.concurrency, async (route) => {
       const base = route.path.replace(/\/$/, '');
       const label = route.method === 'GET' ? route.path : `${route.method} ${route.path}`;
+      const auth = defaultAuthForRoute(ctx.config, route);
       const probes: HttpRequestOptions[] = [
-        { method: 'GET', path: `${base}/pentry-nonexistent-aaa` },
+        { method: 'GET', path: `${base}/pentry-nonexistent-aaa`, ...auth },
         {
           method: 'GET',
           path: `${route.path}${route.path.includes('?') ? '&' : '?'}pentry=%27%22%5B%5D`,
+          ...auth,
         },
       ];
       if (BODY_METHODS.has(route.method)) {
@@ -37,6 +42,7 @@ export const errorDisclosureCheck: Check = {
           path: route.path,
           headers: { 'content-type': 'application/json' },
           body: '{"pentry":',
+          ...auth,
         });
       }
 
@@ -45,33 +51,34 @@ export const errorDisclosureCheck: Check = {
         const hit = SIGNATURES.find((s) => s.pattern.test(res.body));
         if (!hit) continue;
 
-        const key = label;
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        findings.push(
-          ctx.finding({
-            key,
-            title: `Stack trace disclosed in error response (${label})`,
-            severity: 'medium',
-            description:
-              `An error response from ${label} exposed a ${hit.stack} stack trace / internal ` +
-              'paths. This leaks framework versions, file layout, and logic that aid an attacker.',
-            remediation:
-              'Return generic error pages in production. Disable debug/verbose error output and ' +
-              'log details server-side instead.',
-            references: [
-              'https://owasp.org/www-community/Improper_Error_Handling',
-              'https://cwe.mitre.org/data/definitions/209.html',
-            ],
-            target: res.evidence.request.url,
-            evidence: res.evidence,
-          }),
-        );
-        break;
+        return ctx.finding({
+          key: label,
+          title: `Stack trace disclosed in error response (${label})`,
+          severity: 'medium',
+          description:
+            `An error response from ${label} exposed a ${hit.stack} stack trace / internal ` +
+            'paths. This leaks framework versions, file layout, and logic that aid an attacker.',
+          remediation:
+            'Return generic error pages in production. Disable debug/verbose error output and ' +
+            'log details server-side instead.',
+          references: [
+            'https://owasp.org/www-community/Improper_Error_Handling',
+            'https://cwe.mitre.org/data/definitions/209.html',
+          ],
+          target: res.evidence.request.url,
+          evidence: res.evidence,
+        });
       }
-    }
+      return undefined;
+    });
 
+    const seen = new Set<string>();
+    const findings: Finding[] = [];
+    for (const f of perRoute) {
+      if (!f || seen.has(f.fingerprint)) continue;
+      seen.add(f.fingerprint);
+      findings.push(f);
+    }
     return findings;
   },
 };

@@ -139,9 +139,68 @@ export const securityHeadersCheck: Check = {
       );
     }
 
+    const weak = observations
+      .filter(({ route, res }) => isRoot(route) || (isSuccess(res) && isHtml(res)))
+      .map((o) => ({ ...o, issues: cspIssues(o.res.headers['content-security-policy']) }))
+      .filter((o) => o.issues.length > 0);
+    const [first, ...others] = weak;
+    if (first) {
+      const severity = first.issues.some((i) => i.severity === 'medium') ? 'medium' : 'low';
+      findings.push(
+        ctx.finding({
+          key: 'content-security-policy:weak',
+          title: 'Content-Security-Policy does not stop script injection',
+          severity,
+          description:
+            `The CSP is set but ${first.issues.map((i) => i.text).join('; ')}. An injected ` +
+            `script would still run, so the policy gives little protection against XSS.` +
+            alsoAffects(others),
+          remediation:
+            "Remove 'unsafe-inline' and 'unsafe-eval' from script-src, list only the hosts you " +
+            "load scripts from, and use nonces or hashes (with 'strict-dynamic') for inline scripts.",
+          references: [
+            'https://developer.mozilla.org/docs/Web/HTTP/CSP',
+            'https://csp-evaluator.withgoogle.com/',
+          ],
+          target: first.res.evidence.request.url,
+          evidence: first.res.evidence,
+        }),
+      );
+    }
+
     return findings;
   },
 };
+
+interface CspIssue {
+  severity: Severity;
+  text: string;
+}
+
+export function cspIssues(csp: string | undefined): CspIssue[] {
+  if (!csp) return [];
+  const directives = new Map<string, string[]>();
+  for (const part of csp.split(';')) {
+    const [name, ...sources] = part.trim().toLowerCase().split(/\s+/);
+    if (name && !directives.has(name)) directives.set(name, sources);
+  }
+  const script = directives.get('script-src') ?? directives.get('default-src');
+  if (!script) return [{ severity: 'medium', text: 'has no script-src or default-src directive' }];
+
+  const issues: CspIssue[] = [];
+  const hasNonceOrHash = script.some((s) => /^'(?:nonce-|sha(?:256|384|512)-)/.test(s));
+  if (script.includes("'unsafe-inline'") && !hasNonceOrHash) {
+    issues.push({ severity: 'medium', text: "script-src allows 'unsafe-inline'" });
+  }
+  const broad = script.filter((s) => ['*', 'http:', 'https:', 'data:'].includes(s));
+  if (broad.length > 0 && !script.includes("'strict-dynamic'")) {
+    issues.push({ severity: 'medium', text: `script-src allows ${broad.join(', ')}` });
+  }
+  if (script.includes("'unsafe-eval'")) {
+    issues.push({ severity: 'low', text: "script-src allows 'unsafe-eval'" });
+  }
+  return issues;
+}
 
 function violates(rule: HeaderRule, res: HttpResponse): boolean {
   const value = res.headers[rule.header];

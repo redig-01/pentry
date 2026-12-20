@@ -12,6 +12,16 @@ import { reflectedInputCheck } from './reflected-input.js';
 import { securityHeadersCheck } from './security-headers.js';
 import { subresourceIntegrityCheck } from './subresource-integrity.js';
 import { transportSecurityCheck } from './transport-security.js';
+import { csrfCheck } from './csrf.js';
+import { hostHeaderCheck } from './host-header.js';
+import { jsonpCheck } from './jsonp.js';
+import { jwtCheck } from './jwt.js';
+import { nosqlInjectionCheck } from './nosql-injection.js';
+import { openRedirectCheck } from './open-redirect.js';
+import { secretsCheck } from './secrets.js';
+import { sourceMapsCheck } from './source-maps.js';
+import { sqlInjectionCheck } from './sql-injection.js';
+import { templateInjectionCheck } from './template-injection.js';
 
 export const builtInChecks: Check[] = [
   securityHeadersCheck,
@@ -24,8 +34,18 @@ export const builtInChecks: Check[] = [
   httpMethodsCheck,
   accessControlCheck,
   reflectedInputCheck,
+  templateInjectionCheck,
+  sqlInjectionCheck,
+  nosqlInjectionCheck,
+  openRedirectCheck,
+  hostHeaderCheck,
+  jsonpCheck,
+  csrfCheck,
+  jwtCheck,
   errorDisclosureCheck,
   exposedResourcesCheck,
+  secretsCheck,
+  sourceMapsCheck,
   graphqlIntrospectionCheck,
 ];
 
@@ -43,6 +63,16 @@ export {
   securityHeadersCheck,
   subresourceIntegrityCheck,
   transportSecurityCheck,
+  csrfCheck,
+  hostHeaderCheck,
+  jsonpCheck,
+  jwtCheck,
+  nosqlInjectionCheck,
+  openRedirectCheck,
+  secretsCheck,
+  sourceMapsCheck,
+  sqlInjectionCheck,
+  templateInjectionCheck,
 };
 
 export function getCheck(id: string): Check | undefined {

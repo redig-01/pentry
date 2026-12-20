@@ -5,7 +5,7 @@ import { alsoAffects, isHtml, isRoot, observeRoutes } from './shared.js';
 export const transportSecurityCheck: Check = {
   id: 'transport-security',
   title: 'Transport security',
-  description: 'Detects mixed content and missing HTTP→HTTPS redirects.',
+  description: 'Detects mixed content, forms posting over HTTP and missing HTTP→HTTPS redirects.',
   severity: 'medium',
   passive: false,
   async run(ctx: CheckContext): Promise<Finding[]> {
@@ -35,6 +35,28 @@ export const transportSecurityCheck: Check = {
             references: ['https://developer.mozilla.org/docs/Web/Security/Mixed_content'],
             target: res.evidence.request.url,
             evidence: res.evidence,
+          }),
+        );
+      }
+
+      const forms = observations.filter(
+        ({ res }) => isHtml(res) && findInsecureForms(res.body).length > 0,
+      );
+      const [form, ...otherForms] = forms;
+      if (form) {
+        const action = findInsecureForms(form.res.body)[0];
+        findings.push(
+          ctx.finding({
+            key: 'insecure-form',
+            title: 'Form submits over plain HTTP',
+            severity: 'medium',
+            description:
+              `A form on this HTTPS page posts to ${action}. Whatever the user types, passwords ` +
+              `included, is sent unencrypted.${alsoAffects(otherForms)}`,
+            remediation: 'Point form actions at https:// URLs or use relative paths.',
+            references: ['https://developer.mozilla.org/docs/Web/Security/Mixed_content'],
+            target: form.res.evidence.request.url,
+            evidence: form.res.evidence,
           }),
         );
       }
@@ -73,4 +95,9 @@ export const transportSecurityCheck: Check = {
 function findInsecureRefs(html: string): string[] {
   const matches = html.match(/(?:src|href)\s*=\s*["']http:\/\/[^"']+["']/gi) ?? [];
   return matches.slice(0, 5).map((m) => m.replace(/^(?:src|href)\s*=\s*["']|["']$/gi, ''));
+}
+
+export function findInsecureForms(html: string): string[] {
+  const matches = html.match(/<form\b[^>]*\baction\s*=\s*["']?http:\/\/[^"'\s>]+/gi) ?? [];
+  return matches.map((m) => m.replace(/^[\s\S]*action\s*=\s*["']?/i, ''));
 }

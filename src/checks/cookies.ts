@@ -39,6 +39,16 @@ const RULES: CookieFlagRule[] = [
       'leaves CSRF protection inconsistent across clients.',
     remediation: 'Set SameSite=Lax (or Strict) explicitly on cookies.',
   },
+  {
+    test: (a) => /;\s*samesite\s*=\s*none/i.test(a) && !/;\s*secure/i.test(a),
+    title: 'Cookie sets SameSite=None without Secure',
+    severity: 'medium',
+    description:
+      'A cookie specifies SameSite=None without the Secure attribute. Modern browsers reject ' +
+      'such cookies outright, and older clients may send them over unencrypted HTTP.',
+    remediation:
+      'Add the Secure attribute whenever SameSite=None is used, or switch to SameSite=Lax.',
+  },
 ];
 
 const REFERENCES = [
