@@ -1,12 +1,11 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBaseline } from '../src/baseline.js';
+import { runCli as invokeCli } from '../src/cli-run.js';
 import { EPHEMERAL_APP_TARGET } from '../src/config.js';
 import {
   discoverExpressRoutes,
@@ -446,21 +445,39 @@ describe('Fastify adapter, dynamic auth factories, crawl, concurrency, and pathP
   });
 });
 
-const execFileAsync = promisify(execFile);
-
 async function runCli(
   args: string[],
-  env: NodeJS.ProcessEnv = process.env,
+  envOverrides: Record<string, string | undefined> = {},
 ): Promise<{ status: number; stdout: string; stderr: string }> {
+  let stdout = '';
+  let stderr = '';
+  const prevEnv = new Map<string, string | undefined>();
+  for (const [k, v] of Object.entries(envOverrides)) {
+    prevEnv.set(k, process.env[k]);
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  const outSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    stdout += String(chunk);
+    return true;
+  });
+  const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    stderr += String(chunk);
+    return true;
+  });
   try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, ['dist/cli.js', ...args], {
-      encoding: 'utf8',
-      env,
-    });
-    return { status: 0, stdout, stderr };
+    const status = await invokeCli(args);
+    return { status, stdout, stderr };
   } catch (error) {
-    const err = error as { code?: number; stdout?: string; stderr?: string };
-    return { status: err.code ?? 1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+    stderr += error instanceof Error ? error.message : String(error);
+    return { status: 2, stdout, stderr };
+  } finally {
+    outSpy.mockRestore();
+    errSpy.mockRestore();
+    for (const [k, v] of prevEnv.entries()) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 }
 
@@ -508,7 +525,7 @@ describe('CLI upgrades', () => {
         '--format',
         'json',
       ],
-      { ...process.env, PENTRY_AUTH_COOKIE: 'c=1' },
+      { PENTRY_AUTH_COOKIE: 'c=1' },
     );
     expect(appRun.status).toBe(0);
     const parsed = JSON.parse(appRun.stdout) as { review: { execution: { selected: number } } };
