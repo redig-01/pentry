@@ -1,27 +1,26 @@
-import type { Finding, ResolvedConfig, SeveritySummary } from '../types.js';
+import type { Disposition, Review, ScanReport } from '../report.js';
+import type { Finding, SeveritySummary } from '../types.js';
 
 export interface JsonReport {
   tool: 'pentry';
-  // Bump when the shape changes.
-  version: number;
+  version: 2;
   target: string;
   summary: SeveritySummary;
   total: number;
-  findings: Finding[];
+  review: Review;
+  resolvedFingerprints: string[] | null;
+  findings: Array<Finding & { disposition: Disposition }>;
 }
 
-export function jsonReporter(
-  findings: Finding[],
-  config: ResolvedConfig,
-  summary: SeveritySummary,
-): string {
-  const report: JsonReport = {
+export function jsonReporter(report: ScanReport): JsonReport {
+  return {
     tool: 'pentry',
-    version: 1,
-    target: config.target,
-    summary,
-    total: findings.length,
-    findings,
+    version: 2,
+    target: report.config.target,
+    summary: report.summary(),
+    total: report.findings.length,
+    review: report.review(),
+    resolvedFingerprints: report.resolvedFingerprints(),
+    findings: report.orderedFindings().map((f) => ({ ...f, disposition: report.disposition(f) })),
   };
-  return JSON.stringify(report, null, 2);
 }

@@ -1,48 +1,61 @@
-import type { Check, Finding, ResolvedConfig } from '../types.js';
+import type { ScanReport } from '../report.js';
 
-export function junitReporter(
-  findings: Finding[],
-  config: ResolvedConfig,
-  checks: Check[],
-): string {
-  const byCheck = new Map<string, Finding[]>();
-  for (const check of checks) byCheck.set(check.id, []);
-  for (const f of findings) {
-    const list = byCheck.get(f.checkId) ?? [];
-    list.push(f);
-    byCheck.set(f.checkId, list);
-  }
-
+export function junitReporter(report: ScanReport): string {
   const cases: string[] = [];
-  for (const [checkId, checkFindings] of byCheck) {
-    if (checkFindings.length === 0) {
-      cases.push(`    <testcase classname="pentry" name="${esc(checkId)}" />`);
-      continue;
-    }
-    for (const f of checkFindings) {
-      const detail = `${f.description}\nFix: ${f.remediation}\nTarget: ${f.target}`;
+  const failed = new Set(report.execution.failed);
+  const hasFindings = new Set(report.findings.map((f) => f.checkId));
+  for (const f of report.orderedFindings()) {
+    const detail = esc(`${f.description}\nFix: ${f.remediation}\nTarget: ${f.target}`);
+    const disposition = report.disposition(f);
+    const result =
+      disposition === 'blocking'
+        ? `<failure type="${f.severity}" message="${esc(f.title)}">${detail}</failure>`
+        : `<system-out>${disposition}: ${detail}</system-out>`;
+    cases.push(
+      `<testcase classname="pentry.${esc(f.checkId)}" name="${esc(f.title)}">${result}</testcase>`,
+    );
+  }
+  for (const id of report.checkIds) {
+    const name = esc(id);
+    if (failed.has(id)) {
       cases.push(
-        `    <testcase classname="pentry.${esc(checkId)}" name="${esc(f.title)}">\n` +
-          `      <failure type="${esc(f.severity)}" message="${esc(f.title)}">${esc(detail)}</failure>\n` +
-          `    </testcase>`,
+        `<testcase classname="pentry" name="${name}"><error type="execution" message="Check did not complete"/></testcase>`,
       );
+    } else if (!hasFindings.has(id)) {
+      cases.push(`<testcase classname="pentry" name="${name}" />`);
     }
   }
+  if (!report.execution.selected) {
+    cases.push(
+      '<testcase classname="pentry" name="configuration"><error type="configuration" message="No checks selected"/></testcase>',
+    );
+  }
 
-  const failures = findings.length;
-  const tests = cases.length;
-  return (
-    `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<testsuites name="pentry" tests="${tests}" failures="${failures}">\n` +
-    `  <testsuite name="${esc(config.target)}" tests="${tests}" failures="${failures}">\n` +
-    `${cases.join('\n')}\n` +
-    `  </testsuite>\n` +
-    `</testsuites>\n`
-  );
+  const review = report.review();
+  const stats = `tests="${cases.length}" failures="${review.blocking}" errors="${failed.size + Number(!report.execution.selected)}"`;
+  const properties = Object.entries({
+    status: review.status,
+    threshold: review.threshold,
+    comparison: review.comparison,
+    completed: review.execution.completed,
+    selected: review.execution.selected,
+    advisory: review.advisory,
+    accepted: review.accepted,
+    resolved: review.resolved ?? 'unknown',
+  }).map(([key, value]) => `<property name="pentry.${key}" value="${value}"/>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="pentry" ${stats}>
+  <testsuite name="${esc(report.config.target)}" ${stats}>
+    <properties>${properties.join('')}</properties>
+    ${cases.join('\n    ')}
+  </testsuite>
+</testsuites>
+`;
 }
 
 function esc(value: string): string {
   return value
+    .replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '\ufffd')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

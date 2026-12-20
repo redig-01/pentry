@@ -1,12 +1,18 @@
-import { loadBaseline } from './baseline.js';
+import { readBaseline, validateBaselineTarget, type Baseline } from './baseline.js';
 import { builtInChecks } from './checks/index.js';
-import { resolveConfig } from './config.js';
+import { defaultAuthForRoute } from './checks/shared.js';
+import { resolveConfig, validateAuthConfig } from './config.js';
+import { crawlRoutes } from './discovery/crawl.js';
 import { FetchHttpClient } from './http/client.js';
+import { startAppTarget } from './http/target.js';
 import { createLogger, silentLogger } from './logger.js';
 import { ScanReport } from './report.js';
 import type {
+  AuthConfig,
+  AuthProvider,
   Check,
   CheckContext,
+  Evidence,
   Finding,
   FindingInput,
   HttpResponse,
@@ -21,54 +27,109 @@ export interface ScanOptions {
   checks?: Check[];
   replaceChecks?: boolean;
   logger?: Logger;
-  baseline?: Set<string>;
+  baseline?: Baseline;
 }
 
 export async function scan(config: PentryConfig, options: ScanOptions = {}): Promise<ScanReport> {
   const resolved = resolveConfig(config);
+  const baseline =
+    options.baseline ?? (resolved.baseline ? readBaseline(resolved.baseline) : undefined);
+  if (baseline) validateBaselineTarget(baseline, resolved.target);
   const logger = options.logger ?? createLogger();
-  const http = new FetchHttpClient(resolved);
 
   const checks = selectChecks(resolved, options);
-  logger.info(
-    `Scanning ${resolved.target} with ${checks.length} check(s) ` +
-      `(concurrency ${resolved.concurrency})…`,
-  );
+  const started = config.app ? await startAppTarget(config.app) : undefined;
+  try {
+    const runtimeBaseUrl = started ? new URL(started.url) : resolved.baseUrl;
+    const auth = await resolveAuthProvider(config.auth, runtimeBaseUrl.origin, 'auth');
+    const identities = await resolveIdentityProviders(config.identities, runtimeBaseUrl.origin);
 
-  // Results stay in check order no matter which check finishes first.
-  const observed = new Map<string, Promise<HttpResponse>>();
-  const observe = (route: ResolvedRoute): Promise<HttpResponse> => {
-    const key = `${route.method} ${route.path}`;
-    let pending = observed.get(key);
-    if (!pending) {
-      pending = http.request({ method: route.method, path: route.path });
-      observed.set(key, pending);
+    let reportConfig: ResolvedConfig = started
+      ? {
+          ...resolved,
+          target: started.logicalTarget,
+          baseUrl: new URL(started.logicalTarget),
+          auth,
+          identities,
+        }
+      : {
+          ...resolved,
+          auth,
+          identities,
+        };
+    const rewriteTarget =
+      started && started.url !== started.logicalTarget
+        ? (value: string) =>
+            value.startsWith(started.url)
+              ? `${started.logicalTarget}${value.slice(started.url.length)}`
+              : value
+        : undefined;
+
+    const http = new FetchHttpClient(reportConfig, runtimeBaseUrl);
+
+    if (reportConfig.crawl.enabled) {
+      const routes = await crawlRoutes(
+        http,
+        runtimeBaseUrl,
+        reportConfig,
+        reportConfig.crawl.maxPages,
+      );
+      reportConfig = { ...reportConfig, routes };
     }
-    return pending;
-  };
 
-  const perCheck: Finding[][] = new Array(checks.length).fill(null).map(() => []);
-  await runWithConcurrency(checks, resolved.concurrency, async (check, index) => {
-    logger.debug(`running check: ${check.id}`);
-    const ctx = createContext(check, resolved, http, logger, observe);
-    try {
-      perCheck[index] = await check.run(ctx);
-    } catch (error) {
-      logger.warn(`check "${check.id}" errored and was skipped: ${describeError(error)}`);
-    }
-  });
-  const fingerprints = new Set<string>();
-  const allFindings = perCheck.flat().filter((f) => {
-    if (fingerprints.has(f.fingerprint)) return false;
-    fingerprints.add(f.fingerprint);
-    return true;
-  });
+    logger.info(
+      `Scanning ${reportConfig.target} with ${checks.length} check(s) ` +
+        `(concurrency ${reportConfig.concurrency})…`,
+    );
 
-  const overridden = applyOverrides(allFindings, resolved);
-  const filtered = applyIgnores(overridden, resolved.ignore, new Date(), logger);
-  const baseline =
-    options.baseline ?? (resolved.baseline ? loadBaseline(resolved.baseline) : new Set<string>());
-  return new ScanReport(filtered, resolved, checks, { baseline });
+    // Results stay in check order no matter which check finishes first.
+    const observed = new Map<string, Promise<HttpResponse>>();
+    const observe = (route: ResolvedRoute): Promise<HttpResponse> => {
+      const auth = defaultAuthForRoute(reportConfig, route);
+      const authKey = auth.identity ?? (auth.includeAuth ? '__auth__' : '__anon__');
+      const key = `${route.method} ${route.path} ${authKey}`;
+      let pending = observed.get(key);
+      if (!pending) {
+        pending = http.request({ method: route.method, path: route.path, ...auth });
+        observed.set(key, pending);
+      }
+      return pending;
+    };
+
+    const perCheck: Finding[][] = new Array(checks.length).fill(null).map(() => []);
+    const failures = new Set<string>();
+    await runWithConcurrency(checks, reportConfig.concurrency, async (check, index) => {
+      logger.debug(`running check: ${check.id}`);
+      const ctx = createContext(
+        check,
+        reportConfig,
+        runtimeBaseUrl,
+        http,
+        logger,
+        observe,
+        rewriteTarget,
+      );
+      try {
+        perCheck[index] = await check.run(ctx);
+      } catch (error) {
+        failures.add(check.id);
+        logger.warn(`check "${check.id}" errored and was skipped: ${describeError(error)}`);
+      }
+    });
+    const fingerprints = new Set<string>();
+    const allFindings = perCheck.flat().filter((f) => {
+      if (fingerprints.has(f.fingerprint)) return false;
+      fingerprints.add(f.fingerprint);
+      return true;
+    });
+
+    const overridden = applyOverrides(allFindings, reportConfig);
+    const filtered = applyIgnores(overridden, reportConfig.ignore, new Date(), logger);
+    const failedChecks = checks.map((c) => c.id).filter((id) => failures.has(id));
+    return new ScanReport(filtered, reportConfig, checks, { baseline, failedChecks });
+  } finally {
+    await started?.close();
+  }
 }
 
 export class Scanner {
@@ -85,6 +146,11 @@ export class Scanner {
 function selectChecks(config: ResolvedConfig, options: ScanOptions): Check[] {
   const base = options.replaceChecks ? [] : builtInChecks;
   let checks = [...base, ...(options.checks ?? [])];
+  const known = new Set(checks.map((c) => c.id));
+  if (known.size !== checks.length) throw new Error('Check IDs must be unique.');
+  for (const id of [...config.checks, ...config.exclude, ...Object.keys(config.overrides)]) {
+    if (!known.has(id)) throw new Error(`Unknown check ID: ${id}`);
+  }
 
   if (config.checks.length > 0) {
     const allow = new Set(config.checks);
@@ -95,7 +161,35 @@ function selectChecks(config: ResolvedConfig, options: ScanOptions): Check[] {
     checks = checks.filter((c) => !deny.has(c.id));
   }
   checks = checks.filter((c) => config.overrides[c.id]?.enabled !== false);
+  if (config.passiveOnly) {
+    checks = checks.filter((c) => c.passive);
+  }
   return checks;
+}
+
+async function resolveAuthProvider(
+  provider: AuthProvider | undefined,
+  baseUrl: string,
+  label: string,
+): Promise<AuthConfig | undefined> {
+  if (provider === undefined) return undefined;
+  const resolved = typeof provider === 'function' ? await provider(baseUrl) : provider;
+  validateAuthConfig(resolved, label);
+  return resolved;
+}
+
+async function resolveIdentityProviders(
+  providers: Record<string, AuthProvider> | undefined,
+  baseUrl: string,
+): Promise<Record<string, AuthConfig>> {
+  const out: Record<string, AuthConfig> = {};
+  if (!providers) return out;
+  for (const [name, provider] of Object.entries(providers)) {
+    const resolved = typeof provider === 'function' ? await provider(baseUrl) : provider;
+    validateAuthConfig(resolved, `identities.${name}`);
+    out[name] = resolved;
+  }
+  return out;
 }
 
 function applyOverrides(findings: Finding[], config: ResolvedConfig): Finding[] {
@@ -108,22 +202,37 @@ function applyOverrides(findings: Finding[], config: ResolvedConfig): Finding[] 
 function createContext(
   check: Check,
   config: ResolvedConfig,
+  baseUrl: URL,
   http: FetchHttpClient,
   logger: Logger,
   observe: CheckContext['observe'],
+  rewriteTarget?: (value: string) => string,
 ): CheckContext {
   return {
     http,
     observe,
     config,
-    baseUrl: config.baseUrl,
+    baseUrl,
     routes: config.routes,
     log: logger,
     finding(input: FindingInput): Finding {
       const { key, ...rest } = input;
-      const target = rest.target || config.target;
+      const rawTarget = rest.target || config.target;
+      const target = rewriteTarget ? rewriteTarget(rawTarget) : rawTarget;
+      let evidence: Evidence | undefined = rest.evidence;
+      if (rewriteTarget && evidence) {
+        evidence = {
+          ...evidence,
+          request: {
+            ...evidence.request,
+            url: rewriteTarget(evidence.request.url),
+          },
+        };
+      }
       return {
         ...rest,
+        target,
+        evidence,
         checkId: check.id,
         fingerprint: `${check.id}:${target}:${key ?? rest.title}`,
       };
@@ -142,10 +251,6 @@ function applyIgnores(
   const active = ignore.filter((rule) => {
     if (!rule.expires) return true;
     const ts = Date.parse(rule.expires);
-    if (Number.isNaN(ts)) {
-      logger.warn(`ignore rule has invalid expires date "${rule.expires}"; treating as active`);
-      return true;
-    }
     const live = ts >= now.getTime();
     if (!live) logger.debug(`ignore rule expired (${rule.expires}); finding will resurface`);
     return live;

@@ -1,4 +1,5 @@
 import type {
+  AuthConfig,
   Evidence,
   HttpClient,
   HttpRequestOptions,
@@ -7,12 +8,49 @@ import type {
 } from '../types.js';
 import { FETCH_FORBIDDEN_METHODS, rawRequest } from './raw.js';
 
+const SENSITIVE_REQUEST_HEADERS = new Set([
+  'authorization',
+  'cookie',
+  'proxy-authorization',
+  'x-api-key',
+]);
+
 export class FetchHttpClient implements HttpClient {
-  constructor(private readonly config: ResolvedConfig) {}
+  private readonly runtimeBaseUrl: URL;
+  private readonly maxConcurrent: number;
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(
+    private readonly config: ResolvedConfig,
+    runtimeBaseUrl?: URL,
+  ) {
+    this.runtimeBaseUrl = runtimeBaseUrl ?? config.baseUrl;
+    this.maxConcurrent = Math.max(1, config.concurrency);
+  }
+
+  private acquire(): Promise<void> {
+    if (this.active < this.maxConcurrent) {
+      this.active++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.waiters.push(() => {
+        this.active++;
+        resolve();
+      });
+    });
+  }
+
+  private release(): void {
+    this.active--;
+    const next = this.waiters.shift();
+    if (next) next();
+  }
 
   resolve(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
-    return new URL(path, this.config.baseUrl).toString();
+    return new URL(path, this.runtimeBaseUrl).toString();
   }
 
   get(
@@ -26,36 +64,89 @@ export class FetchHttpClient implements HttpClient {
     const method = (options.method ?? 'GET').toUpperCase();
     const url = this.resolve(options.path);
 
-    const headers: Record<string, string> = {
-      'user-agent': 'Pentry/security-scanner',
-      ...lowerKeys(options.headers ?? {}),
-    };
-
-    if (options.includeAuth && this.config.auth) {
-      if (this.config.auth.headers) Object.assign(headers, lowerKeys(this.config.auth.headers));
-      if (this.config.auth.cookie) headers['cookie'] = this.config.auth.cookie;
+    const auth = this.resolveAuth(options);
+    const authHeaders: Record<string, string> = {};
+    const redactedKeys = new Set<string>();
+    if (auth) {
+      if (auth.headers) {
+        for (const [k, v] of Object.entries(lowerKeys(auth.headers))) {
+          authHeaders[k] = v;
+          redactedKeys.add(k);
+        }
+      }
+      if (auth.cookie !== undefined) {
+        authHeaders['cookie'] = auth.cookie;
+        redactedKeys.add('cookie');
+      }
     }
 
-    // fetch throws on TRACE/TRACK/CONNECT.
-    const { status, responseHeaders, setCookies, body } = FETCH_FORBIDDEN_METHODS.has(method)
-      ? await this.sendRaw(url, method, headers, options.body)
-      : await this.sendFetch(url, method, headers, options.body);
+    const explicitHeaders = lowerKeys(options.headers ?? {});
+    const headers: Record<string, string> = {
+      'user-agent': 'Pentry/security-scanner',
+      ...authHeaders,
+      ...explicitHeaders,
+    };
+
+    // fetch throws on TRACE/TRACK/CONNECT and silently drops a custom Host.
+    const raw = FETCH_FORBIDDEN_METHODS.has(method) || 'host' in headers;
+    await this.acquire();
+    let sent: SentResponse;
+    try {
+      sent = raw
+        ? await this.sendRaw(url, method, headers, options.body)
+        : await this.sendFetch(url, method, headers, options.body);
+    } finally {
+      this.release();
+    }
+    const { status, responseHeaders, setCookies, body } = sent;
+
+    const evidenceHeaders: Record<string, string> = { ...headers };
+    for (const key of Object.keys(evidenceHeaders)) {
+      if (
+        SENSITIVE_REQUEST_HEADERS.has(key) ||
+        (redactedKeys.has(key) && !(key in explicitHeaders))
+      ) {
+        evidenceHeaders[key] = '[redacted]';
+      }
+    }
+
+    const evidenceResponseHeaders: Record<string, string> = { ...responseHeaders };
+    if (setCookies.length > 0) {
+      evidenceResponseHeaders['set-cookie'] = setCookies.map(redactSetCookie).join(', ');
+    } else if ('set-cookie' in evidenceResponseHeaders) {
+      evidenceResponseHeaders['set-cookie'] = redactSetCookie(
+        evidenceResponseHeaders['set-cookie']!,
+      );
+    }
 
     const evidence: Evidence = {
       request: {
         method,
         url,
-        headers,
+        headers: evidenceHeaders,
         body: options.body,
       },
       response: {
         status,
-        headers: responseHeaders,
+        headers: evidenceResponseHeaders,
         bodySnippet: body ? body.slice(0, Math.min(body.length, 512)) : undefined,
       },
     };
 
     return { status, headers: responseHeaders, setCookies, body, evidence };
+  }
+
+  private resolveAuth(options: HttpRequestOptions): AuthConfig | undefined {
+    if (options.identity === 'anonymous') return undefined;
+    if (options.identity !== undefined) {
+      const auth = this.config.identities[options.identity];
+      if (!auth) {
+        throw new Error(`Unknown identity: "${options.identity}".`);
+      }
+      return auth;
+    }
+    if (options.includeAuth && this.config.auth) return this.config.auth;
+    return undefined;
   }
 
   private async sendFetch(
@@ -147,4 +238,13 @@ async function safeReadBody(response: Response): Promise<string> {
   } catch {
     return '';
   }
+}
+
+function redactSetCookie(cookie: string): string {
+  const semi = cookie.indexOf(';');
+  const pair = semi === -1 ? cookie : cookie.slice(0, semi);
+  const rest = semi === -1 ? '' : cookie.slice(semi);
+  const eq = pair.indexOf('=');
+  if (eq === -1) return cookie;
+  return `${pair.slice(0, eq + 1)}[redacted]${rest}`;
 }

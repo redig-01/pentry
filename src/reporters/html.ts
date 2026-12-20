@@ -1,90 +1,186 @@
-import type { ScanReport } from '../report.js';
-import type { Finding, Severity, SeveritySummary } from '../types.js';
-import { SEVERITY_ORDER } from '../types.js';
+import type { Review, ScanReport } from '../report.js';
+import { SEVERITIES, type Finding, type SeveritySummary } from '../types.js';
+import { headline, notices } from './review.js';
+import { styles } from './html-styles.js';
 
-const SEVERITY_COLOR: Record<Severity, string> = {
-  critical: '#b3001b',
-  high: '#d7263d',
-  medium: '#e8871e',
-  low: '#2d7dd2',
-  info: '#7a7a7a',
+// The report must still be readable when opened locally or with scripts disabled.
+const mark = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 100 100">
+  <path fill="#7952f5" d="M5 94 29 36H51L27 94Z"/>
+  <path fill="currentColor" d="M16 27 36 6H76C94 6 99 21 92 38L88 47C82 61 72 68 55 68H47L56 47H61Q66 47 68 42L72 32Q74 27 68 27Z"/>
+</svg>`;
+
+const paths = {
+  passed: 'm5 10 3 3 7-7',
+  failed: 'm6.5 6.5 7 7m0-7-7 7',
+  incomplete: 'M10 5v6m0 3.5v.5',
+  more: 'm7 4 6 6-6 6',
+  arrow: 'M5 15 15 5M6 5h9v9',
+  sun: 'M10 1v1.5m0 15V19M1 10h1.5m15 0H19M3.6 3.6l1.1 1.1m10.6 10.6 1.1 1.1m0-12.8-1.1 1.1M4.7 15.3l-1.1 1.1M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  moon: 'M17.5 12A7.8 7.8 0 0 1 8 2.5a7.8 7.8 0 1 0 9.5 9.5Z',
+  print: 'M5 7V2h10v5M5 14H2V7h16v7h-3M5 11h10v7H5z',
 };
 
+function icon(name: keyof typeof paths): string {
+  return `<svg class="icon ${name}" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+}
+
 export function htmlReporter(report: ScanReport, summary: SeveritySummary): string {
-  const sorted = [...report.findings].sort(
-    (a, b) => SEVERITY_ORDER[b.severity] - SEVERITY_ORDER[a.severity],
-  );
-
-  const rows = (['critical', 'high', 'medium', 'low', 'info'] as Severity[])
-    .filter((s) => summary[s] > 0)
-    .map(
-      (s) =>
-        `<tr><td><span class="badge" style="background:${SEVERITY_COLOR[s]}">${s}</span></td><td>${summary[s]}</td></tr>`,
-    )
+  const review = report.review();
+  const items = report.orderedFindings();
+  const target = report.config.target;
+  const groups = [
+    { key: 'blocking', label: 'Blocking' },
+    { key: 'advisory', label: 'Below threshold' },
+    { key: 'accepted', label: 'Previously accepted' },
+  ] as const;
+  let offset = 0;
+  const findings = groups
+    .map(({ key, label }) => {
+      const count = review[key];
+      if (!count) return '';
+      const rows = items
+        .slice(offset, offset + count)
+        .map((item, i) =>
+          renderFinding(item, target, offset === 0 && i === 0 && key !== 'accepted'),
+        )
+        .join('');
+      offset += count;
+      // On a completed run the headline already names and counts the blockers.
+      const lead = key === 'blocking' && review.status === 'failed';
+      return `<section class="group${lead ? ' lead' : ''}" aria-label="${label}">
+      ${lead ? '' : `<h2>${label}<span>${count}</span></h2>`}
+      ${rows}
+    </section>`;
+    })
     .join('');
-
-  const status = report.ok
-    ? `<p class="status ok">✓ No new findings at or above <code>${report.config.failOn}</code>.</p>`
-    : `<p class="status fail">✗ ${report.blockingCount()} new finding(s) at or above <code>${report.config.failOn}</code>.</p>`;
-
-  const findingsHtml = sorted.map((f) => renderFinding(report, f)).join('\n');
-
+  const notes = notices(review)
+    .map((text) => `<p class="notice">${esc(text)}</p>`)
+    .join('');
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pentry security report — ${esc(report.config.target)}</title>
-<style>
-  :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  body { margin: 0; background: #f6f7f9; color: #1c2024; }
-  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px; }
-  h1 { font-size: 1.4rem; }
-  code { background: #eceef0; padding: 1px 5px; border-radius: 4px; font-size: .9em; }
-  table { border-collapse: collapse; margin: 12px 0; }
-  td { padding: 4px 14px 4px 0; }
-  .badge { color: #fff; padding: 2px 8px; border-radius: 999px; font-size: .78rem; text-transform: uppercase; }
-  .status { font-weight: 600; }
-  .status.ok { color: #1a7f37; }
-  .status.fail { color: #d7263d; }
-  .finding { background: #fff; border: 1px solid #e3e6e8; border-left-width: 5px; border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
-  .finding h3 { margin: 0 0 6px; font-size: 1rem; }
-  .finding .meta { color: #6b7280; font-size: .82rem; margin-bottom: 8px; }
-  .finding .fix { margin-top: 8px; }
-  .baselined { opacity: .6; }
-  pre { background: #0d1117; color: #c9d1d9; padding: 10px 12px; border-radius: 6px; overflow-x: auto; font-size: .82rem; }
-  a { color: #2d7dd2; }
-</style>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Pentry security report — ${esc(target)}</title>
+<style>${styles}</style>
 </head>
 <body>
-<div class="wrap">
-<h1>Pentry security report</h1>
-<p><strong>Target:</strong> <code>${esc(report.config.target)}</code></p>
-<table>${rows}</table>
-${status}
-${findingsHtml}
-</div>
+<header>
+  <div class="wrap bar">
+    <strong>${mark}Pentry</strong><span class="crumb">Security report</span>
+    <div class="actions" hidden>
+      <button id="print" aria-label="Print" title="Print">${icon('print')}<span>Print</span></button>
+      <button id="theme" aria-label="Light theme" aria-pressed="false" title="Switch theme">${icon('sun')}${icon('moon')}</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <article>
+    <div class="status">
+      <h1>${icon(review.status)}${headline(review).replace(/\.$/, '')}</h1>
+      <code dir="auto">${esc(target)}</code>
+      ${notes}
+    </div>
+    ${findings}
+  </article>
+  ${runDetails(review, summary, items.length)}
+</main>
+<script>
+  const root = document.documentElement;
+  const theme = document.getElementById('theme');
+  theme.onclick = () => theme.setAttribute('aria-pressed', root.classList.toggle('light'));
+  document.getElementById('print').onclick = () => window.print();
+  document.querySelector('.actions').hidden = false;
+  let closed = [];
+  window.onbeforeprint = () => {
+    closed = Array.from(document.querySelectorAll('details:not([open])'));
+    closed.forEach(row => row.open = true);
+  };
+  window.onafterprint = () => closed.forEach(row => row.open = false);
+</script>
 </body>
 </html>
 `;
 }
 
-function renderFinding(report: ScanReport, f: Finding): string {
-  const baselined = report.isBaselined(f);
-  const evidence = f.evidence
-    ? `<pre>${esc(`${f.evidence.request.method} ${f.evidence.request.url}\n→ ${f.evidence.response.status}`)}</pre>`
-    : '';
-  const refs = f.references.length
-    ? `<p>${f.references.map((r) => `<a href="${esc(r)}">${esc(r)}</a>`).join('<br>')}</p>`
-    : '';
-  return `<div class="finding${baselined ? ' baselined' : ''}" style="border-left-color:${SEVERITY_COLOR[f.severity]}">
-  <h3><span class="badge" style="background:${SEVERITY_COLOR[f.severity]}">${f.severity}</span> ${esc(f.title)}${baselined ? ' <em>(baselined)</em>' : ''}</h3>
-  <div class="meta">${esc(f.checkId)} · ${esc(f.target)}</div>
-  <div>${esc(f.description)}</div>
-  <div class="fix"><strong>Fix:</strong> ${esc(f.remediation)}</div>
-  ${evidence}
-  ${refs}
-</div>`;
+function runDetails(review: Review, summary: SeveritySummary, total: number): string {
+  const { execution, comparison, threshold, resolved } = review;
+  const baseline = {
+    none: 'None',
+    matched: 'Matched',
+    'scope-changed': 'Scope changed',
+    legacy: 'Legacy',
+    incomplete: 'Incomplete',
+  }[comparison];
+  const levels = [...SEVERITIES].reverse().filter((s) => summary[s]);
+  const bars = levels.map((s) => `<span class="${s}" style="flex:${summary[s]}"></span>`).join('');
+  const rows = levels
+    .map((s) => `<div><dt><i class="${s}"></i>${capitalize(s)}</dt><dd>${summary[s]}</dd></div>`)
+    .join('');
+  const resolvedCount =
+    resolved === null ? '<dd aria-label="Unavailable">—</dd>' : `<dd>${resolved}</dd>`;
+  const distribution =
+    levels.length > 1 ? `<div class="distribution" aria-hidden="true">${bars}</div>` : '';
+  const severity =
+    total > 1
+      ? `<section><h2>All findings<span>${total}</span></h2>${distribution}<dl>${rows}</dl></section>`
+      : '';
+  return `<aside>
+    <section>
+      <h2>Run details</h2>
+      <dl>
+        <div><dt>Checks completed</dt><dd>${execution.completed} / ${execution.selected}</dd></div>
+        <div><dt>Threshold</dt><dd>${capitalize(threshold)}</dd></div>
+        <div><dt>Baseline</dt><dd>${baseline}</dd></div>
+        ${comparison !== 'none' ? `<div><dt>Resolved vs baseline</dt>${resolvedCount}</div>` : ''}
+      </dl>
+    </section>
+    ${severity}
+  </aside>`;
+}
+
+function renderFinding(f: Finding, target: string, open: boolean): string {
+  const refs = f.references.map(reference).filter(Boolean);
+  const { request, response } = f.evidence ?? {};
+  const evidence =
+    request && response
+      ? `<div class="request"><dt>Request</dt><dd><code>${esc(request.method)} ${esc(request.url)}<span> → </span>${esc(String(response.status))}</code></dd></div>`
+      : '';
+  return `<details${open ? ' open' : ''}>
+    <summary>
+      ${icon('more')}<strong>${esc(f.title)}</strong>
+      <span class="meta"><code>${esc(f.checkId)}</code><span class="severity"><i class="${esc(f.severity)}"></i>${capitalize(f.severity)}</span></span>
+    </summary>
+    <div class="detail">
+      ${f.description ? `<p>${esc(f.description)}</p>` : ''}
+      <dl>
+        ${f.target && f.target !== target && f.target !== request?.url ? `<div><dt>Target</dt><dd><code>${esc(f.target)}</code></dd></div>` : ''}
+        ${evidence}
+        ${f.remediation ? `<div><dt>Fix</dt><dd>${esc(f.remediation)}</dd></div>` : ''}
+        ${refs.length ? `<div><dt>Reference${refs.length === 1 ? '' : 's'}</dt><dd>${refs.join('<br>')}</dd></div>` : ''}
+      </dl>
+    </div>
+  </details>`;
+}
+
+function reference(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return '';
+  }
+  if (!['https:', 'http:'].includes(url.protocol)) return '';
+  const path = url.pathname.split('/').filter(Boolean);
+  const compact = path.length > 2 ? '/…/' + path.at(-1) : url.pathname;
+  const label = url.host + (compact === '/' ? '' : compact);
+  return `<a href="${esc(url.href)}" title="${esc(url.href)}" rel="noreferrer">${esc(label)}${icon('arrow')}</a>`;
+}
+
+function capitalize(text: string): string {
+  return esc(text.charAt(0).toUpperCase() + text.slice(1));
 }
 
 function esc(text: string): string {

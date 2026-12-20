@@ -1,6 +1,6 @@
 import type { ScanReport } from '../report.js';
 import type { Severity, SeveritySummary } from '../types.js';
-import { SEVERITY_ORDER } from '../types.js';
+import { headline, notices, progress, totals } from './review.js';
 import { colors } from '../util/colors.js';
 
 const SEVERITY_LABEL: Record<Severity, string> = {
@@ -18,23 +18,18 @@ export function consoleReporter(report: ScanReport, summary: SeveritySummary): s
   lines.push(colors.bold(`Pentry security report — ${config.target}`));
   lines.push(colors.gray('─'.repeat(60)));
 
-  if (findings.length === 0) {
-    lines.push(colors.green('✓ No issues found.'));
-    lines.push('');
-    return lines.join('\n');
-  }
+  const review = report.review();
+  lines.push(progress(review));
+  for (const notice of notices(review)) lines.push(colors.yellow(notice));
+  const sorted = report.orderedFindings();
 
-  const sorted = [...findings].sort(
-    (a, b) => SEVERITY_ORDER[b.severity] - SEVERITY_ORDER[a.severity],
-  );
-
-  let currentSeverity: Severity | null = null;
+  let currentGroup = '';
   for (const f of sorted) {
-    if (f.severity !== currentSeverity) {
-      currentSeverity = f.severity;
-      const count = sorted.filter((x) => x.severity === currentSeverity).length;
+    const group = report.disposition(f);
+    if (group !== currentGroup) {
+      currentGroup = group;
       lines.push('');
-      lines.push(colors.gray(`──── ${currentSeverity.toUpperCase()} (${count}) ────`));
+      lines.push(colors.gray(`──── ${group.toUpperCase()} (${review[group]}) ────`));
     }
     const baselined = report.isBaselined(f);
     lines.push('');
@@ -54,20 +49,11 @@ export function consoleReporter(report: ScanReport, summary: SeveritySummary): s
 
   lines.push('');
   lines.push(colors.gray('─'.repeat(60)));
-  lines.push(summaryLine(summary));
-  if (report.baseline.size > 0) {
-    lines.push(
-      colors.gray(`${report.baselinedFindings().length} finding(s) accepted by baseline.`),
-    );
-  }
-  const blocking = report.blockingCount();
-  if (blocking > 0) {
-    lines.push(
-      colors.red(`✗ ${blocking} new finding(s) at or above "${config.failOn}" — failing.`),
-    );
-  } else {
-    lines.push(colors.green(`✓ No new findings at or above "${config.failOn}".`));
-  }
+  if (findings.length) lines.push(summaryLine(summary));
+  lines.push(totals(review));
+  lines.push(
+    report.ok ? colors.green(`✓ ${headline(review)}`) : colors.red(`✗ ${headline(review)}`),
+  );
   lines.push('');
   return lines.join('\n');
 }

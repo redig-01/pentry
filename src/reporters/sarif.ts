@@ -1,6 +1,10 @@
-import type { Finding, ResolvedConfig, Severity } from '../types.js';
+import type { Finding, Severity } from '../types.js';
+import type { ScanReport } from '../report.js';
+import { notices } from './review.js';
 
-export function sarifReporter(findings: Finding[], config: ResolvedConfig): string {
+export function sarifReporter(report: ScanReport): string {
+  const findings = report.orderedFindings();
+  const review = report.review();
   const rulesById = new Map<string, ReturnType<typeof toRule>>();
   for (const f of findings) {
     if (!rulesById.has(f.checkId)) rulesById.set(f.checkId, toRule(f));
@@ -18,7 +22,18 @@ export function sarifReporter(findings: Finding[], config: ResolvedConfig): stri
             rules: [...rulesById.values()],
           },
         },
-        results: findings.map((f) => toResult(f, config)),
+        invocations: [
+          {
+            executionSuccessful: report.complete,
+            exitCode: report.exitCode,
+            toolExecutionNotifications: notices(review).map((text) => ({
+              level: report.complete ? 'warning' : 'error',
+              message: { text },
+            })),
+          },
+        ],
+        properties: { review },
+        results: findings.map((f) => toResult(f, report)),
       },
     ],
   };
@@ -36,17 +51,22 @@ function toRule(f: Finding) {
   };
 }
 
-function toResult(f: Finding, config: ResolvedConfig) {
+function toResult(f: Finding, report: ScanReport) {
   return {
     ruleId: f.checkId,
     level: sarifLevel(f.severity),
     message: { text: `${f.title}. ${f.description} Fix: ${f.remediation}` },
     partialFingerprints: { pentryFingerprint: f.fingerprint },
-    properties: { severity: f.severity, target: f.target },
+    baselineState: report.isBaselined(f)
+      ? 'unchanged'
+      : report.comparison === 'matched'
+        ? 'new'
+        : undefined,
+    properties: { severity: f.severity, target: f.target, disposition: report.disposition(f) },
     locations: [
       {
         physicalLocation: {
-          artifactLocation: { uri: f.target || config.target },
+          artifactLocation: { uri: f.target || report.config.target },
         },
       },
     ],

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve as resolvePath } from 'node:path';
+import { basename, resolve as resolvePath } from 'node:path';
+import { findConfigFile } from './config-file.js';
 
 export interface InitResult {
   created: string[];
@@ -18,11 +19,15 @@ export function scaffoldInit(
   const created: string[] = [];
   const skipped: string[] = [];
 
-  const configPath = resolvePath(cwd, CONFIG_FILENAME);
-  if (existsSync(configPath)) {
-    skipped.push(CONFIG_FILENAME);
+  const existing = findConfigFile(cwd);
+  if (existing) {
+    skipped.push(basename(existing));
   } else {
-    writeFileSync(configPath, `${JSON.stringify(configTemplate(target), null, 2)}\n`, 'utf8');
+    writeFileSync(
+      resolvePath(cwd, CONFIG_FILENAME),
+      `${JSON.stringify(configTemplate(target), null, 2)}\n`,
+      'utf8',
+    );
     created.push(CONFIG_FILENAME);
   }
 
@@ -30,7 +35,7 @@ export function scaffoldInit(
   if (existsSync(testPath)) {
     skipped.push(TEST_FILENAME);
   } else {
-    writeFileSync(testPath, testTemplate(runner, target), 'utf8');
+    writeFileSync(testPath, testTemplate(runner), 'utf8');
     created.push(TEST_FILENAME);
   }
 
@@ -60,22 +65,16 @@ function configTemplate(target: string) {
   };
 }
 
-function testTemplate(runner: InitResult['runner'], target: string): string {
-  if (runner === 'node') {
-    return `import { test } from 'node:test';
-import { scan } from '@red_official/pentry';
+function testTemplate(runner: InitResult['runner']): string {
+  const source = { node: 'node:test', vitest: 'vitest', jest: '@jest/globals' }[runner];
+  return `import { test } from '${source}';
+import { fileURLToPath } from 'node:url';
+import { findConfigFile, loadConfigFile, scan } from '@red_official/pentry';
 
 test('app has no security regressions', async () => {
-  const report = await scan({ target: '${target}', failOn: 'high' });
-  report.assert();
-});
-`;
-  }
-  const importLine = runner === 'vitest' ? "import { test } from 'vitest';\n" : '';
-  return `${importLine}import { scan } from '@red_official/pentry';
-
-test('app has no security regressions', async () => {
-  const report = await scan({ target: '${target}', failOn: 'high' });
+  const config = findConfigFile(fileURLToPath(new URL('.', import.meta.url)));
+  if (!config) throw new Error('Missing Pentry configuration next to this test.');
+  const report = await scan(await loadConfigFile(config));
   report.assert();
 });
 `;

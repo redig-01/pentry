@@ -1,3 +1,29 @@
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+
+export type NodeRequestListener = (req: IncomingMessage, res: ServerResponse) => void;
+export type FetchHandler = (request: Request) => Response | Promise<Response>;
+export interface FastifyLikeApp {
+  ready: () => Promise<unknown>;
+  server: Server;
+}
+export type AppTarget =
+  | NodeRequestListener
+  | Server
+  | FastifyLikeApp
+  | { fetch: FetchHandler }
+  | { callback: () => NodeRequestListener };
+
+export type AuthProvider = AuthConfig | ((baseUrl: string) => AuthConfig | Promise<AuthConfig>);
+
+export interface CrawlOptions {
+  maxPages?: number;
+}
+export type CrawlConfig = boolean | CrawlOptions;
+
+export interface DiscoverOptions {
+  pathParams?: Record<string, string>;
+}
+
 export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical';
 
 export const SEVERITY_ORDER: Record<Severity, number> = {
@@ -45,9 +71,26 @@ export interface RouteSpec {
   method?: string;
   protected?: boolean;
   params?: string[];
+  /** Identities permitted to access this route (may include `'anonymous'`). */
+  allow?: string[];
+  /** Identities that must be denied access to this route (e.g. `'anonymous'`, `'bob'`). */
+  deny?: string[];
+  /** Preferred body encoding for POST/PUT/PATCH probes. */
+  contentType?: 'json' | 'form';
+  /** Optional body sent by access-control checks for POST/PUT/PATCH routes. */
+  body?: Record<string, unknown> | string;
 }
 
-export type ResolvedRoute = Required<RouteSpec>;
+export interface ResolvedRoute {
+  path: string;
+  method: string;
+  protected: boolean;
+  params: string[];
+  allow: string[];
+  deny: string[];
+  contentType?: 'json' | 'form';
+  body?: Record<string, unknown> | string;
+}
 
 export interface AuthConfig {
   headers?: Record<string, string>;
@@ -67,7 +110,8 @@ export interface IgnoreRule {
 }
 
 export interface PentryConfig {
-  target: string;
+  target?: string;
+  app?: AppTarget;
   routes?: Array<string | RouteSpec>;
   checks?: string[];
   exclude?: string[];
@@ -78,7 +122,10 @@ export interface PentryConfig {
   allowExternal?: boolean;
   timeout?: number;
   concurrency?: number;
-  auth?: AuthConfig;
+  auth?: AuthProvider;
+  identities?: Record<string, AuthProvider>;
+  passiveOnly?: boolean;
+  crawl?: CrawlConfig;
   maxBodyCapture?: number;
 }
 
@@ -96,6 +143,9 @@ export interface ResolvedConfig {
   timeout: number;
   concurrency: number;
   auth?: AuthConfig;
+  identities: Record<string, AuthConfig>;
+  passiveOnly: boolean;
+  crawl: { enabled: boolean; maxPages: number };
   maxBodyCapture: number;
 }
 
@@ -105,6 +155,7 @@ export interface HttpRequestOptions {
   headers?: Record<string, string>;
   body?: string;
   includeAuth?: boolean;
+  identity?: string;
 }
 
 export interface HttpResponse {

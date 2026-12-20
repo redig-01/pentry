@@ -101,7 +101,7 @@ describe('baseline', () => {
 });
 
 describe('matchers', () => {
-  it('toBeSecure passes on a clean report and fails otherwise', async () => {
+  it('toBeSecure rejects blockers and empty runs', async () => {
     const url = await bareServer();
     const insecure = await scan(
       { target: url, checks: ['security-headers'], failOn: 'low' },
@@ -113,7 +113,8 @@ describe('matchers', () => {
       { target: url, checks: ['security-headers'], exclude: ['security-headers'] },
       { logger: silentLogger },
     );
-    expect(pentryMatchers.toBeSecure(ignoredAll).pass).toBe(true);
+    expect(ignoredAll.complete).toBe(false);
+    expect(pentryMatchers.toBeSecure(ignoredAll).pass).toBe(false);
   });
 
   it('toHaveNoFindingsAbove respects the threshold', async () => {

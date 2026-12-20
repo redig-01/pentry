@@ -1,8 +1,10 @@
-import type { RouteSpec } from '../types.js';
+import type { DiscoverOptions, RouteSpec } from '../types.js';
 
 interface Layer {
   route?: { path?: string | string[]; methods?: Record<string, boolean> };
   name?: string;
+  rawPath?: string;
+  slash?: boolean;
   handle?: { stack?: Layer[] };
   regexp?: { source?: string; fast_slash?: boolean };
 }
@@ -13,7 +15,7 @@ interface ExpressApp {
   stack?: Layer[];
 }
 
-export function discoverExpressRoutes(app: ExpressApp): RouteSpec[] {
+export function discoverExpressRoutes(app: ExpressApp, options: DiscoverOptions = {}): RouteSpec[] {
   const stack = app?._router?.stack ?? app?.router?.stack ?? app?.stack;
   if (!Array.isArray(stack)) {
     throw new Error(
@@ -21,7 +23,7 @@ export function discoverExpressRoutes(app: ExpressApp): RouteSpec[] {
     );
   }
   const out: RouteSpec[] = [];
-  walk(stack, '', out);
+  walk(stack, '', out, options.pathParams);
 
   const seen = new Set<string>();
   return out.filter((r) => {
@@ -32,27 +34,44 @@ export function discoverExpressRoutes(app: ExpressApp): RouteSpec[] {
   });
 }
 
-function walk(stack: Layer[], prefix: string, out: RouteSpec[]): void {
+function walk(
+  stack: Layer[],
+  prefix: string,
+  out: RouteSpec[],
+  pathParams?: Record<string, string>,
+): void {
   for (const layer of stack) {
     if (layer.route) {
       const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path ?? ''];
       const methods = Object.keys(layer.route.methods ?? {}).filter((m) => m !== '_all');
       for (const p of paths) {
-        const full = normalize(prefix + p);
+        const full = applyPathParams(normalize(prefix + p), pathParams);
         for (const method of methods.length ? methods : ['get']) {
           out.push({ path: full, method: method.toUpperCase() });
         }
       }
     } else if (layer.name === 'router' && layer.handle?.stack) {
-      walk(layer.handle.stack, prefix + extractMount(layer), out);
+      walk(layer.handle.stack, prefix + extractMount(layer), out, pathParams);
     }
   }
 }
 
+function applyPathParams(path: string, pathParams?: Record<string, string>): string {
+  if (!pathParams) return path;
+  return path.replace(/(^|\/):([^/]+)/g, (match, slash: string, name: string) =>
+    name in pathParams ? `${slash}${pathParams[name]!}` : match,
+  );
+}
+
 function extractMount(layer: Layer): string {
+  // Express 5 stores the mount path directly on `rawPath` (no `regexp`).
+  if (typeof layer.rawPath === 'string') {
+    if (layer.slash || layer.rawPath === '/') return '';
+    return layer.rawPath.startsWith('/') ? layer.rawPath : `/${layer.rawPath}`;
+  }
   const re = layer.regexp;
   if (!re || re.fast_slash || !re.source) return '';
-  // "^\\/api\\/?(?=\\/|$)" -> "/api"
+  // Express 4: "^\\/api\\/?(?=\\/|$)" -> "/api"
   const m = re.source.match(/^\^\\\/(.+?)\\\/\?\(\?=/);
   if (!m || !m[1]) return '';
   return `/${m[1].replace(/\\(.)/g, '$1')}`;

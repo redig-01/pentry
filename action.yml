@@ -10,9 +10,9 @@ inputs:
     description: 'Base URL of the running app to scan (e.g. http://localhost:3000).'
     required: true
   fail-on:
-    description: 'Minimum severity that fails the run: info|low|medium|high|critical.'
+    description: 'Override the configured threshold (info, low, medium, high, critical). Defaults to the project setting or medium.'
     required: false
-    default: 'high'
+    default: ''
   routes:
     description: 'Comma-separated routes to test (e.g. /,/api/users).'
     required: false
@@ -33,6 +33,22 @@ inputs:
     description: 'Path to a baseline file; only new findings fail.'
     required: false
     default: ''
+  allow-external:
+    description: 'Permit scanning non-local targets (you must be authorized).'
+    required: false
+    default: 'false'
+  only:
+    description: 'Comma-separated check IDs to run.'
+    required: false
+    default: ''
+  exclude:
+    description: 'Comma-separated check IDs to skip.'
+    required: false
+    default: ''
+  passive:
+    description: 'Run only passive checks (no active probes).'
+    required: false
+    default: 'false'
   summary:
     description: 'Add the report to the job summary.'
     required: false
@@ -64,6 +80,10 @@ runs:
         OUTPUT: ${{ inputs.output }}
         CONFIG: ${{ inputs.config }}
         BASELINE: ${{ inputs.baseline }}
+        ALLOW_EXTERNAL: ${{ inputs.allow-external }}
+        ONLY: ${{ inputs.only }}
+        EXCLUDE: ${{ inputs.exclude }}
+        PASSIVE: ${{ inputs.passive }}
         SUMMARY: ${{ inputs.summary }}
         COMMENT: ${{ inputs.comment }}
         GH_TOKEN: ${{ inputs.github-token }}

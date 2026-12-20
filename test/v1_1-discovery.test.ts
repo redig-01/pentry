@@ -68,6 +68,46 @@ describe('Express route discovery', () => {
   it('throws a clear error on a non-Express object', () => {
     expect(() => discoverExpressRoutes({} as never)).toThrow(/router stack/i);
   });
+
+  it('auto-detects callable Express 5 apps with rawPath mounted routers and Hono apps with router', () => {
+    const express5App = Object.assign(() => {}, {
+      router: {
+        stack: [
+          { route: { path: '/', methods: { get: true } } },
+          {
+            name: 'router',
+            rawPath: '/api',
+            slash: false,
+            handle: {
+              stack: [
+                {
+                  name: 'router',
+                  rawPath: '/v1/',
+                  slash: false,
+                  handle: { stack: [{ route: { path: '/users/:id', methods: { get: true } } }] },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(discoverRoutes(express5App, { pathParams: { id: '42' } })).toEqual([
+      { path: '/', method: 'GET' },
+      { path: '/api/v1/users/42', method: 'GET' },
+    ]);
+
+    const honoWithRouter = {
+      router: { name: 'SmartRouter' },
+      routes: [
+        { method: 'ALL', path: '/*' },
+        { method: 'GET', path: '/api/users/:id' },
+      ],
+    };
+    expect(discoverRoutes(honoWithRouter, { pathParams: { id: '42' } })).toEqual([
+      { path: '/api/users/42', method: 'GET' },
+    ]);
+  });
 });
 
 describe('discovered routes feed scan()', () => {
