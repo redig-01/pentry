@@ -18,15 +18,19 @@ Type "cd examples/vulnerable-app && clear" Enter
 Show
 
 Sleep 600ms
-Type "pentry scan --quiet"
+Type "pentry scan --brief"
 Sleep 400ms
 Enter
-Sleep 4s
+Sleep 6s
 
-Type "# Recheck after fixes"
+Hide
+Type "clear" Enter
+Show
+
+Type "# same app, issues fixed"
 Sleep 300ms
 Enter
-Type "pentry scan http://localhost:4001 --quiet"
+Type "pentry scan http://localhost:4001 --brief"
 Sleep 400ms
 Enter
 Sleep 4s

@@ -58,6 +58,7 @@ ${colors.bold('Options')}
   --timeout <ms>        Per-request timeout in milliseconds (default: 10000)
   --allow-external      Permit scanning non-local targets (you must be authorized)
   --config <file>       Load options from a JS/JSON config file
+  --brief               Console output with one line per blocking finding
   --quiet               Only print the report, no progress logs
   --verbose             Print debug logs
   -h, --help            Show this help
@@ -93,6 +94,7 @@ function parseArgs(argv: string[]): CliArgs {
     'watch',
     'allow-external',
     'quiet',
+    'brief',
     'verbose',
     'passive',
     'list-checks',
@@ -287,7 +289,7 @@ async function runWatch(
     process.stdout.write('\x1Bc');
     try {
       const report = await scan(config, { logger });
-      process.stdout.write(`${report.format('console')}\n`);
+      process.stdout.write(`${flags.brief === true ? report.brief() : report.format('console')}\n`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       process.stdout.write(`${colors.red('✗ scan failed:')} ${message}\n`);
@@ -343,8 +345,9 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const config = buildConfig(explicitTarget, fileConfig, flags, headers);
   const format = ((flags.format as ReportFormat) ?? 'console') as ReportFormat;
+  const brief = flags.brief === true && format === 'console';
   const logger = createLogger({
-    quiet: flags.quiet === true || format !== 'console',
+    quiet: flags.quiet === true || brief || format !== 'console',
     verbose: flags.verbose === true,
   });
 
@@ -353,7 +356,7 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   const report = await scan(config, { logger });
-  const output = report.format(format);
+  const output = brief ? report.brief() : report.format(format);
 
   // A failed report write must not leave a passing summary for CI to publish.
   if (typeof flags.output === 'string') {

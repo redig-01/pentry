@@ -4,7 +4,7 @@ import {
   type Baseline,
   type ComparisonStatus,
 } from './baseline.js';
-import { consoleReporter } from './reporters/console.js';
+import { briefReporter, consoleReporter } from './reporters/console.js';
 import { htmlReporter } from './reporters/html.js';
 import { jsonReporter, type JsonReport } from './reporters/json.js';
 import { junitReporter } from './reporters/junit.js';
@@ -206,6 +206,11 @@ export class ScanReport {
       default:
         throw new Error(`Unknown report format: ${format}`);
     }
+  }
+
+  /** One line per blocking finding; everything else is counted. */
+  brief(): string {
+    return briefReporter(this, this.summary());
   }
 
   toJSON(): JsonReport {
