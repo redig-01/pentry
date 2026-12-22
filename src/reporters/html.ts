@@ -1,5 +1,5 @@
 import type { Review, ScanReport } from '../report.js';
-import { SEVERITIES, type Finding, type SeveritySummary } from '../types.js';
+import { SEVERITIES, type AcceptRule, type Finding, type SeveritySummary } from '../types.js';
 import { headline, notices } from './review.js';
 import { styles } from './html-styles.js';
 
@@ -41,7 +41,12 @@ export function htmlReporter(report: ScanReport, summary: SeveritySummary): stri
       const rows = items
         .slice(offset, offset + count)
         .map((item, i) =>
-          renderFinding(item, target, offset === 0 && i === 0 && key !== 'accepted'),
+          renderFinding(
+            item,
+            target,
+            offset === 0 && i === 0 && key !== 'accepted',
+            report.acceptedBy(item),
+          ),
         )
         .join('');
       offset += count;
@@ -141,13 +146,19 @@ function runDetails(review: Review, summary: SeveritySummary, total: number): st
   </aside>`;
 }
 
-function renderFinding(f: Finding, target: string, open: boolean): string {
+function renderFinding(f: Finding, target: string, open: boolean, accepted?: AcceptRule): string {
   const refs = f.references.map(reference).filter(Boolean);
   const { request, response } = f.evidence ?? {};
   const evidence =
     request && response
       ? `<div class="request"><dt>Request</dt><dd><code>${esc(request.method)} ${esc(request.url)}<span> → </span>${esc(String(response.status))}</code></dd></div>`
       : '';
+  const proof = response?.excerpt
+    ? `<div><dt>Proof</dt><dd><code class="proof">${esc(response.excerpt)}</code></dd></div>`
+    : '';
+  const reproduce = f.reproduce
+    ? `<div><dt>Reproduce</dt><dd><code class="proof">${esc(f.reproduce)}</code></dd></div>`
+    : '';
   return `<details${open ? ' open' : ''}>
     <summary>
       ${icon('more')}<strong>${esc(f.title)}</strong>
@@ -158,7 +169,10 @@ function renderFinding(f: Finding, target: string, open: boolean): string {
       <dl>
         ${f.target && f.target !== target && f.target !== request?.url ? `<div><dt>Target</dt><dd><code>${esc(f.target)}</code></dd></div>` : ''}
         ${evidence}
+        ${proof}
+        ${reproduce}
         ${f.remediation ? `<div><dt>Fix</dt><dd>${esc(f.remediation)}</dd></div>` : ''}
+        ${accepted ? `<div><dt>Accepted</dt><dd>Until ${esc(accepted.until)}: ${esc(accepted.reason)}</dd></div>` : ''}
         ${refs.length ? `<div><dt>Reference${refs.length === 1 ? '' : 's'}</dt><dd>${refs.join('<br>')}</dd></div>` : ''}
       </dl>
     </div>

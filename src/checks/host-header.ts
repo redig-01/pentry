@@ -67,6 +67,7 @@ export const hostHeaderCheck: Check = {
           ],
           target: first.res.evidence.request.url,
           evidence: first.res.evidence,
+          proof: PROBE_HOST,
         }),
       );
     }

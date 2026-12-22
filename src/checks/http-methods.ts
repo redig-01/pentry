@@ -40,6 +40,7 @@ export const httpMethodsCheck: Check = {
             references: ['https://owasp.org/www-community/attacks/Cross_Site_Tracing'],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: MARKER,
           }),
         );
       }

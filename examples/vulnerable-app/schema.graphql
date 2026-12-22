@@ -1,0 +1,19 @@
+type Query {
+  product(name: String!): Product
+  users: [User]
+  me: User
+}
+
+type Mutation {
+  deleteUser(id: ID!): Boolean
+}
+
+type Product {
+  id: ID!
+  name: String
+}
+
+type User {
+  id: ID!
+  email: String
+}

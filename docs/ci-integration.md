@@ -60,7 +60,7 @@ jobs:
 
 The Action requires `target`. Optional inputs are `fail-on`, `routes`, `format`,
 `output`, `config`, `baseline`, `allow-external`, `only`, `exclude`, `passive`,
-`summary`, `comment`, `github-token`, and `version`.
+`changed`, `har`, `proof`, `summary`, `comment`, `github-token`, and `version`.
 
 **Upgrading from 1.1.2** — A supplied `fail-on` wins. Without it, the Action
 uses the project's `failOn`, falling back to `medium`. Set `fail-on: high`
@@ -94,7 +94,7 @@ comment with an incomplete result when the token permits it.
 
 Markdown shows up to three blockers first. Expand the remaining groups to see
 the rest. Long comments link to the run for details. Markdown omits the target,
-fingerprints, raw exceptions, and request evidence. Check titles, IDs, and
+fingerprints, raw exceptions, and request evidence unless you set `proof`. Check titles, IDs, and
 remediation text are visible, so keep private data out of those fields.
 
 Outside the action, `--summary <file>` appends the same Markdown report to any
@@ -103,6 +103,31 @@ file while the main report still goes to stdout or `--output`:
 ```yaml
 - run: npx @red_official/pentry scan http://localhost:3000 --summary "$GITHUB_STEP_SUMMARY"
 ```
+
+### Scan only what the pull request changed
+
+```yaml
+steps:
+  - uses: actions/checkout@v6
+    with:
+      fetch-depth: 0 # Pentry compares with the base branch
+  # ...start your app...
+  - uses: redig-01/pentry@v1
+    with:
+      target: http://localhost:3000
+      changed: origin/main
+      comment: true
+      proof: true
+```
+
+A pull request scans the [routes it changed](./configuration.md#scanning-only-what-changed)
+and any other event scans everything. The report says when a scan was partial. Resolved counts are unavailable for a
+partial scan, because the scope differs from the baseline.
+
+`proof: true` puts each finding's `curl` command in the summary and the comment.
+Credentials that came from your config are masked, but paths, parameters and request
+bodies are visible to anyone who can see the pull request, so think twice on a public
+repository.
 
 ### Or call the CLI directly
 
@@ -113,7 +138,10 @@ file while the main report still goes to stdout or `--output`:
 
 ### Surface findings in the Security tab (SARIF)
 
-SARIF retains the severity of every finding. Use `runs[0].properties.review`
+Each rule carries a `security-severity` score, so GitHub sorts results into
+critical, high, medium and low, and each result includes the proof excerpt and a
+`curl` command to reproduce it. Locations are URLs on the scanned app rather than
+files in the repo. SARIF retains the severity of every finding. Use `runs[0].properties.review`
 for the policy result and `invocations[0].executionSuccessful` for completion.
 Upload the file when it exists, keeping the original exit code on the scan step.
 
@@ -133,29 +161,22 @@ An empty selection produces one configuration error. Accepted and below-threshol
 findings appear in `system-out`. The test count includes one case per finding
 and a case for each check with no findings.
 
-```yaml
-pentry:
-  image: node:20
-  script:
-    - npm ci
-    - npm start &
-    - npx wait-on http://localhost:3000
-    - npx pentry scan http://localhost:3000 --format junit --output pentry-junit.xml
-  artifacts:
-    when: always
-    reports:
-      junit: pentry-junit.xml
-```
+Copy the job from [`templates/gitlab-ci.yml`](../templates/gitlab-ci.yml) and set the
+variables for your app. Merge requests scan the routes they changed, the default
+branch scans everything, and findings appear in the merge request's test report with
+their `curl` commands.
 
 ## CircleCI / Jenkins / others
 
-Any system that understands JUnit XML can consume Pentry's output:
+[`templates/ci.sh`](../templates/ci.sh) starts your app, waits for it, scans it, stops
+it, and exits with Pentry's code. It needs only `sh` and Node:
 
 ```bash
-npx pentry scan http://localhost:3000 --format junit --output pentry-junit.xml
+PENTRY_START="npm start" PENTRY_TARGET=http://localhost:3000 sh ci.sh --fail-on high
 ```
 
-Point your platform's test-report collector at `pentry-junit.xml`.
+Set `PENTRY_CHANGED` to a git ref to scan only what changed. Point your platform's
+test-report collector at `pentry-junit.xml`.
 
 ## Running it as part of your test suite
 
@@ -163,13 +184,14 @@ If you already run integration tests in CI, pass your app straight to `scan({ ap
 without starting a server manually:
 
 ```ts
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
 import { scan } from '@red_official/pentry';
+import '@red_official/pentry/vitest';
 import { app } from '../src/app.js';
 
 test('security', async () => {
   const report = await scan({ app, routes: ['/', { path: '/api/admin', protected: true }] });
-  report.assert();
+  expect(report).toPass();
 });
 ```
 

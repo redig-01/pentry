@@ -10,7 +10,16 @@ import { jsonReporter, type JsonReport } from './reporters/json.js';
 import { junitReporter } from './reporters/junit.js';
 import { markdownReporter } from './reporters/markdown.js';
 import { sarifReporter } from './reporters/sarif.js';
-import type { Check, Finding, ResolvedConfig, Severity, SeveritySummary } from './types.js';
+import { pathPattern } from './policies.js';
+import type {
+  AcceptRule,
+  Check,
+  Finding,
+  PartialScan,
+  ResolvedConfig,
+  Severity,
+  SeveritySummary,
+} from './types.js';
 import { SEVERITY_ORDER, SEVERITIES } from './types.js';
 
 export const REPORT_FORMATS = ['console', 'json', 'sarif', 'junit', 'markdown', 'html'] as const;
@@ -21,6 +30,12 @@ export type Disposition = 'blocking' | 'advisory' | 'accepted';
 export interface ScanReportOptions {
   baseline?: Baseline;
   failedChecks?: readonly string[];
+  now?: Date;
+}
+
+export interface FormatOptions {
+  /** Adds the curl command for each finding to the Markdown report. */
+  proof?: boolean;
 }
 
 export interface Execution {
@@ -37,6 +52,10 @@ export interface Review {
   blocking: number;
   advisory: number;
   accepted: number;
+  /** Accept rules whose `until` has passed. Their findings block again. */
+  expired?: AcceptRule[];
+  /** Set when only the routes changed since a git ref were scanned. */
+  partial?: PartialScan;
   /** null means there isn't enough evidence to calculate a count. */
   resolved: number | null;
 }
@@ -47,6 +66,8 @@ export class ScanReport {
   readonly comparison: ComparisonStatus;
   readonly execution: Execution;
   readonly checkIds: readonly string[];
+  private readonly accepts: AcceptRule[];
+  private readonly lapsed: AcceptRule[];
 
   constructor(
     readonly findings: Finding[],
@@ -64,6 +85,10 @@ export class ScanReport {
       completed: checks.length - failed.length,
       failed: Object.freeze(failed),
     });
+    const today = (options.now ?? new Date()).toISOString().slice(0, 10);
+    const rules = config.accept ?? [];
+    this.accepts = rules.filter((rule) => rule.until >= today);
+    this.lapsed = rules.filter((rule) => rule.until < today);
     this.scope = scopeFor(config, this.checkIds);
     const { baseline } = options;
     if (baseline) validateBaselineTarget(baseline, config.target);
@@ -84,15 +109,20 @@ export class ScanReport {
     return this.baseline.has(finding.fingerprint);
   }
 
+  /** The live accept rule covering a finding, if there is one. */
+  acceptedBy(finding: Finding): AcceptRule | undefined {
+    return this.accepts.find((rule) => matchesAccept(rule, finding));
+  }
+
   disposition(finding: Finding): Disposition {
-    if (this.isBaselined(finding)) return 'accepted';
+    if (this.isBaselined(finding) || this.acceptedBy(finding)) return 'accepted';
     return SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[this.config.failOn]
       ? 'blocking'
       : 'advisory';
   }
 
   newFindings(): Finding[] {
-    return this.findings.filter((f) => !this.isBaselined(f));
+    return this.findings.filter((f) => this.disposition(f) !== 'accepted');
   }
 
   baselinedFindings(): Finding[] {
@@ -147,12 +177,15 @@ export class ScanReport {
   review(): Review {
     const counts = { blocking: 0, advisory: 0, accepted: 0 };
     for (const finding of this.findings) counts[this.disposition(finding)]++;
+    const expired = this.lapsed.filter((rule) => this.findings.some((f) => matchesAccept(rule, f)));
     return {
       status: this.outcome(counts.blocking),
       threshold: this.config.failOn,
       execution: this.execution,
       comparison: this.comparison,
       ...counts,
+      ...(expired.length ? { expired } : {}),
+      ...(this.config.partial ? { partial: this.config.partial } : {}),
       resolved: this.resolvedFingerprints()?.length ?? null,
     };
   }
@@ -180,6 +213,9 @@ export class ScanReport {
     }
     if (this.baseline.size)
       lines.push(`(${this.baselinedFindings().length} baselined finding(s) ignored.)`);
+    for (const rule of this.review().expired ?? []) {
+      lines.push(`An accept for ${rule.check ?? rule.fingerprint} expired on ${rule.until}.`);
+    }
     const summary = this.summary();
     lines.push('', `Totals: ${SEVERITIES.map((s) => `${summary[s]} ${s}`).join(', ')}`);
     return lines.join('\n');
@@ -189,7 +225,7 @@ export class ScanReport {
     if (!this.ok) throw new Error(this.failureSummary());
   }
 
-  format(format: ReportFormat = 'console'): string {
+  format(format: ReportFormat = 'console', options: FormatOptions = {}): string {
     switch (format) {
       case 'json':
         return JSON.stringify(jsonReporter(this), null, 2);
@@ -198,7 +234,7 @@ export class ScanReport {
       case 'junit':
         return junitReporter(this);
       case 'markdown':
-        return markdownReporter(this, this.summary());
+        return markdownReporter(this, this.summary(), options);
       case 'html':
         return htmlReporter(this, this.summary());
       case 'console':
@@ -217,4 +253,12 @@ export class ScanReport {
     // Consumers may redact evidence from this copy before sharing it.
     return structuredClone(jsonReporter(this));
   }
+}
+
+function matchesAccept(rule: AcceptRule, f: Finding): boolean {
+  if (rule.fingerprint && rule.fingerprint !== f.fingerprint) return false;
+  if (rule.check && rule.check !== f.checkId) return false;
+  if (!rule.path) return true;
+  const path = /^https?:\/\/[^/]+(\/[^?#]*)?/.exec(f.target)?.[1] ?? '/';
+  return pathPattern(rule.path).test(path);
 }

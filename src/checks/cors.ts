@@ -17,7 +17,8 @@ export const corsCheck: Check = {
       { origin: `${protocol}//pentry${host}`, kind: 'lookalike' },
     ];
 
-    const perRoute = await mapWithConcurrency(ctx.routes, ctx.config.concurrency, async (route) => {
+    const routes = ctx.routes.filter((r) => !r.operation);
+    const perRoute = await mapWithConcurrency(routes, ctx.config.concurrency, async (route) => {
       const found: Finding[] = [];
       const simple = route.method === 'GET' || route.method === 'HEAD';
       const auth = simple ? defaultAuthForRoute(ctx.config, route) : {};
@@ -62,6 +63,7 @@ export const corsCheck: Check = {
             ],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: 'access-control-allow-origin',
           }),
         );
       } else if (acao === PROBE_ORIGIN) {
@@ -78,6 +80,7 @@ export const corsCheck: Check = {
             references: ['https://portswigger.net/web-security/cors'],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: 'access-control-allow-origin',
           }),
         );
         // Browsers reject this combination, but it usually means the policy is misunderstood.
@@ -97,6 +100,7 @@ export const corsCheck: Check = {
             references: ['https://developer.mozilla.org/docs/Web/HTTP/CORS'],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: 'access-control-allow-origin',
           }),
         );
       } else {
@@ -122,6 +126,7 @@ export const corsCheck: Check = {
               references: ['https://developer.mozilla.org/docs/Web/HTTP/Headers/Vary'],
               target: ownRes.evidence.request.url,
               evidence: ownRes.evidence,
+              proof: 'access-control-allow-origin',
             }),
           );
         }
@@ -179,5 +184,6 @@ function trustedOriginFinding(
     ],
     target: res.evidence.request.url,
     evidence: res.evidence,
+    proof: 'access-control-allow-origin',
   });
 }

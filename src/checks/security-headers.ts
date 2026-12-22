@@ -135,6 +135,10 @@ export const securityHeadersCheck: Check = {
           references: rule.references,
           target: first.res.evidence.request.url,
           evidence: first.res.evidence,
+          proof:
+            first.res.headers[rule.header] !== undefined
+              ? rule.header
+              : `No ${rule.header} header in the response`,
         }),
       );
     }
@@ -164,6 +168,7 @@ export const securityHeadersCheck: Check = {
           ],
           target: first.res.evidence.request.url,
           evidence: first.res.evidence,
+          proof: 'content-security-policy',
         }),
       );
     }

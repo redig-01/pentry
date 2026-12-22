@@ -5,12 +5,18 @@ export function junitReporter(report: ScanReport): string {
   const failed = new Set(report.execution.failed);
   const hasFindings = new Set(report.findings.map((f) => f.checkId));
   for (const f of report.orderedFindings()) {
-    const detail = esc(`${f.description}\nFix: ${f.remediation}\nTarget: ${f.target}`);
+    const proof = f.evidence?.response.excerpt ? `\nProof: ${f.evidence.response.excerpt}` : '';
+    const reproduce = f.reproduce ? `\nReproduce: ${f.reproduce}` : '';
+    const detail = esc(
+      `${f.description}\nFix: ${f.remediation}\nTarget: ${f.target}${proof}${reproduce}`,
+    );
     const disposition = report.disposition(f);
+    const rule = report.acceptedBy(f);
+    const why = rule ? esc(` until ${rule.until} (${rule.reason})`) : '';
     const result =
       disposition === 'blocking'
         ? `<failure type="${f.severity}" message="${esc(f.title)}">${detail}</failure>`
-        : `<system-out>${disposition}: ${detail}</system-out>`;
+        : `<system-out>${disposition}${why}: ${detail}</system-out>`;
     cases.push(
       `<testcase classname="pentry.${esc(f.checkId)}" name="${esc(f.title)}">${result}</testcase>`,
     );

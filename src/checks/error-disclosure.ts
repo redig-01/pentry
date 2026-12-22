@@ -55,6 +55,7 @@ export const errorDisclosureCheck: Check = {
           key: label,
           title: `Stack trace disclosed in error response (${label})`,
           severity: 'medium',
+          ...(route.source === 'config' ? {} : { group: hit.stack }),
           description:
             `An error response from ${label} exposed a ${hit.stack} stack trace / internal ` +
             'paths. This leaks framework versions, file layout, and logic that aid an attacker.',
@@ -67,18 +68,17 @@ export const errorDisclosureCheck: Check = {
           ],
           target: res.evidence.request.url,
           evidence: res.evidence,
+          proof: hit.pattern.exec(res.body)?.[0],
         });
       }
       return undefined;
     });
 
     const seen = new Set<string>();
-    const findings: Finding[] = [];
-    for (const f of perRoute) {
-      if (!f || seen.has(f.fingerprint)) continue;
+    return perRoute.filter((f): f is Finding => {
+      if (!f || seen.has(f.fingerprint)) return false;
       seen.add(f.fingerprint);
-      findings.push(f);
-    }
-    return findings;
+      return true;
+    });
   },
 };

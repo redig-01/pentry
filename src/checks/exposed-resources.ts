@@ -46,7 +46,7 @@ const SENSITIVE_FILES: SensitiveFile[] = [
   },
 ];
 
-const LISTING_SIGNATURE = /<title>\s*Index of \/|Directory listing for \//i;
+const LISTING_SIGNATURE = /<title>\s*(?:Index of|listing directory) \/|Directory listing for \//i;
 
 export const exposedResourcesCheck: Check = {
   id: 'exposed-resources',
@@ -75,6 +75,7 @@ export const exposedResourcesCheck: Check = {
           references: ['https://owasp.org/www-community/Improper_Access_Control'],
           target: root.evidence.request.url,
           evidence: root.evidence,
+          proof: LISTING_SIGNATURE.exec(root.body)?.[0],
         }),
       );
     }
@@ -98,6 +99,7 @@ export const exposedResourcesCheck: Check = {
             references: ['https://cwe.mitre.org/data/definitions/538.html'],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: file.signature.exec(res.body)?.[0],
           }),
         );
       }

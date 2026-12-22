@@ -22,14 +22,12 @@ export function rawRequest(
   const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
 
   return new Promise((resolve, reject) => {
-    const req = send(target, { method, headers, timeout: timeoutMs }, (res) => {
+    let keepPartial: (() => void) | undefined;
+    const req = send(target, { method, headers }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
-      res.on('data', (chunk: Buffer) => {
-        if (size < maxBody) chunks.push(chunk);
-        size += chunk.length;
-      });
-      res.on('end', () => {
+      const finish = () => {
+        clearTimeout(timer);
         const out: Record<string, string> = {};
         for (const [key, value] of Object.entries(res.headers)) {
           if (key === 'set-cookie' || value === undefined) continue;
@@ -41,11 +39,23 @@ export function rawRequest(
           setCookies: res.headers['set-cookie'] ?? [],
           body: Buffer.concat(chunks).toString('utf8').slice(0, maxBody),
         });
+      };
+      res.on('data', (chunk: Buffer) => {
+        if (size < maxBody) chunks.push(chunk);
+        size += chunk.length;
       });
-      res.on('error', reject);
+      keepPartial = finish;
+      res.on('end', finish);
+      res.on('error', finish);
     });
-    req.on('timeout', () => req.destroy(new Error(`${method} ${url} timed out`)));
-    req.on('error', reject);
+    const timer = setTimeout(() => {
+      keepPartial?.();
+      req.destroy(new Error(`${method} ${url} timed out`));
+    }, timeoutMs);
+    req.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
     if (body !== undefined) req.write(body);
     req.end();
   });

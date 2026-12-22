@@ -1,4 +1,5 @@
-import type { Review } from '../report.js';
+import type { Review, ScanReport } from '../report.js';
+import type { Finding } from '../types.js';
 
 export function headline(review: Review): string {
   if (review.status === 'incomplete') return 'Incomplete run';
@@ -23,7 +24,7 @@ export function counts(review: Review): [string, number][] {
     ['Blocking', review.blocking],
     ['Below threshold', review.advisory],
   ];
-  if (review.comparison !== 'none') items.push(['Accepted', review.accepted]);
+  if (review.comparison !== 'none' || review.accepted) items.push(['Accepted', review.accepted]);
   if (review.resolved !== null) items.push(['Resolved vs baseline', review.resolved]);
   return items;
 }
@@ -40,6 +41,15 @@ export function notices(review: Review): string[] {
     messages.push('No checks selected. Review the configured check list.');
   if (review.execution.failed.length)
     messages.push(`Could not complete: ${review.execution.failed.join(', ')}. See the job log.`);
+  if (review.partial) {
+    const { since, scanned, total } = review.partial;
+    messages.push(`Partial scan: ${scanned} of ${total} routes, the ones changed since ${since}.`);
+  }
+  for (const rule of review.expired ?? []) {
+    messages.push(
+      `Accept for ${rule.check ?? 'one finding'} expired on ${rule.until}, so it counts again. Reason given: ${rule.reason}`,
+    );
+  }
   switch (review.comparison) {
     case 'legacy':
       messages.push('Fingerprint-only baseline. Resolutions cannot be verified.');
@@ -52,4 +62,35 @@ export function notices(review: Review): string[] {
       break;
   }
   return messages;
+}
+
+export interface Entry {
+  finding: Finding;
+  others: Finding[];
+}
+
+// The same problem on many discovered routes reads as one entry. Each route is still its
+// own finding, so accepting or fixing one never hides another.
+export function entriesOf(report: ScanReport, findings: Finding[]): Entry[] {
+  const entries: Entry[] = [];
+  const open = new Map<string, Entry>();
+  for (const finding of findings) {
+    const rule = report.acceptedBy(finding);
+    const key = JSON.stringify([
+      finding.checkId,
+      finding.group,
+      finding.severity,
+      report.disposition(finding),
+      rule?.reason,
+      rule?.until,
+    ]);
+    const entry = finding.group === undefined ? undefined : open.get(key);
+    if (entry) entry.others.push(finding);
+    else {
+      const added = { finding, others: [] };
+      entries.push(added);
+      if (finding.group !== undefined) open.set(key, added);
+    }
+  }
+  return entries;
 }

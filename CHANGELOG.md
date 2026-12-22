@@ -4,6 +4,95 @@ All notable changes to Pentry are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-21
+
+### Added
+
+- **Zero-config scans.** `pentry scan` with no target looks for an app on common
+  local ports. With no routes listed, Pentry finds them: Express, Hono and Fastify
+  route tables (with `app`), Next.js `app/` and `pages/` directories, OpenAPI and
+  Swagger JSON at common paths, GraphQL through introspection, `robots.txt`,
+  `sitemap.xml`, links and forms on your pages, and the API calls in your scripts.
+  Configure it with `discover`,
+  `--openapi`, `--graphql` and `--no-discover`.
+- **GraphQL operations as targets.** Every query and mutation from introspection
+  or a schema file (`.graphql` SDL or introspection `.json`) becomes a route that
+  policies and checks can use. Mutations are only sent when a policy names them.
+- **Policies** (`policies`) apply `protected`, `allow` and `deny` to every route
+  matching a path glob (`/api/admin/**`) or GraphQL field (`query.users`),
+  including discovered ones. This is how `access-control` now tests vertical
+  privilege escalation across a whole app.
+- **Login recipes.** Identities can be `{ bearer }` or `{ login: { path, body } }`;
+  Pentry signs in at the start of the scan and uses the cookie or token it gets
+  back. `logout`, `check`, `changePassword` and `passwordReset` turn on the
+  session checks.
+- **Four new checks**, all on by default:
+  - `mass-assignment`: role, ownership and status fields accepted from the request
+    body on routes you list with a `body`, confirmed by reading the object back.
+    On `PUT` and `PATCH` the original values are put back.
+  - `session`: session fixation, sessions that survive logout, and sessions that
+    survive a password change. Runs after every other check, with fresh sessions.
+  - `user-enumeration`: login and password-reset endpoints that answer differently
+    for real and unknown accounts.
+  - `graphql-injection`: SQL errors from a quote in GraphQL query arguments.
+- **`access-control`** also finds write methods left open on a protected path
+  (method confusion) and list endpoints that return objects the caller can't open
+  directly.
+- **Proof on every finding.** Findings carry `evidence.response.excerpt` (the part
+  of the response that proves it) and `reproduce` (a `curl` command for the same
+  request). The console, HTML, JSON, JUnit and SARIF reports show both. Secrets
+  stay masked in the excerpt.
+- **SARIF for GitHub code scanning**: `security-severity` scores, rule help text,
+  tags, `semanticVersion` and `automationDetails`.
+- **Vitest and Jest matchers**: `toPass()` and `toHaveNoFindings(checkId?)`, loaded
+  with their types from `@red_official/pentry/vitest` or `/jest`. `scan()` also
+  takes an app or a URL directly.
+- **Recorded traffic** (`discover.har`, `--har`): HAR files from Playwright, Cypress
+  or a browser become routes, with the session they were recorded in.
+  `recordTraffic` records a Playwright context or a Cypress run.
+- **Playwright logins**: `{ storageState: 'user.json' }` works for `auth` and
+  identities.
+- **Scans of what changed** (`changedSince`, `--changed <ref>`): only the routes whose
+  code changed since a git ref. When a change can't be tied to specific routes,
+  every route is scanned.
+- **Framework fixes**: remediation text names the call to make in Express, Fastify,
+  Next.js, Hono or Koa when Pentry can tell which one you use.
+- **Accept rules** (`accept`) with a required `reason` and `until`. The finding stays
+  visible as accepted and blocks again after that date.
+- **CI templates** for GitLab and any CI that runs a shell script, and `changed`,
+  `har` and `proof` inputs on the GitHub Action. `proof` (`--proof`) adds `curl`
+  commands to the job summary and PR comment. It is off by default.
+
+### Changed
+
+- Discovery and crawling are on by default when no routes are listed. Listing
+  routes keeps the 1.2 behavior.
+- Routes Pentry discovers are never sent `PUT`, `PATCH` or `DELETE` unless a
+  policy names that method, and passive checks only send them `GET`.
+- The same `csrf`, `cache-control` or `error-disclosure` problem on many discovered
+  routes reads as one entry in the console, Markdown and test output. Each route is
+  still its own finding, so accepting one doesn't hide the others.
+- A discovery source you configure (`openapi`, `graphql`, `nextjs`, `har`) now has to
+  work. A bad path stops the scan with exit code 2.
+- `pentry init` is optional now that a bare `pentry scan` works.
+- The demo app has 57 planted issues (up from 45), covering every new check.
+
+### Fixed
+
+- `secrets` and `source-maps` only read the first 64 KB of a script, so they missed
+  keys further in and could not parse larger source maps. The limit for scripts and
+  maps is now 4 MB.
+- A response that never ends, like an event stream, could hang a scan. The timeout now
+  covers the body, and the part that arrived is still checked.
+- One dropped connection made a whole check fail. `GET` and `HEAD` are retried once.
+- `discoverRoutes` threw on Express 4 apps, and mount paths with parameters were lost.
+- A link such as `//name/path` on your own site was requested from the host `name`, with
+  your test credentials. Paths now always stay on the target, and credentials are only
+  sent to its origin.
+- Apps on ports that `fetch` refuses, like 6000 or 10080, could not be scanned. With
+  `app`, Windows sometimes picked one of them at random.
+- `exposed-resources` recognizes directory listings from Express's `serve-index`.
+
 ## [1.2.0] - 2026-12-19
 
 ### Added
@@ -294,6 +383,7 @@ Initial development release (pre-1.0, not published to npm).
 - Custom check support via the `Check` interface.
 - Zero runtime dependencies.
 
+[1.3.0]: https://github.com/redig-01/pentry/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/redig-01/pentry/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/redig-01/pentry/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/redig-01/pentry/compare/v1.1.0...v1.1.1

@@ -47,6 +47,7 @@ export const noCacheControl: Check = {
             references: ['https://developer.mozilla.org/docs/Web/HTTP/Headers/Cache-Control'],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: 'No Cache-Control header',
           }),
         );
       }
@@ -100,7 +101,9 @@ The built-in checks follow these rules:
 
 1. **Always attach evidence.** Every finding should carry the request/response
    that proves it (`evidence: res.evidence`). A finding a human can't verify is
-   noise.
+   noise. Set `proof` to the text in the body, or the header name, that shows the
+   problem; Pentry puts the surrounding text in the report next to a `curl`
+   command for the request. Text that isn't in the response is shown as written.
 2. **Prefer precision over coverage.** False positives lead teams to ignore or
    remove the tool. When unsure, use a lower severity or don't report.
 3. **Stay non-destructive.** Active checks may send crafted requests, but must

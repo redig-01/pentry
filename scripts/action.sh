@@ -11,6 +11,12 @@ ARGS=(scan "$TARGET" --format "$FORMAT")
 [ -n "${ONLY:-}" ] && ARGS+=(--only "$ONLY")
 [ -n "${EXCLUDE:-}" ] && ARGS+=(--exclude "$EXCLUDE")
 [ "${PASSIVE:-}" = "true" ] && ARGS+=(--passive)
+# A push to the base branch has nothing to compare with, so it scans everything.
+case "${GITHUB_EVENT_NAME:-}" in
+  pull_request*) [ -n "${CHANGED:-}" ] && ARGS+=(--changed "$CHANGED") ;;
+esac
+[ -n "${HAR:-}" ] && ARGS+=(--har "$HAR")
+[ "${PROOF:-}" = "true" ] && ARGS+=(--proof)
 
 REPORT=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/pentry-report.XXXXXXXX") || exit 2
 trap 'rm -f -- "$REPORT" "$REPORT.comment"' EXIT

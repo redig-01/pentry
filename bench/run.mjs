@@ -6,7 +6,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cpus, platform, release } from 'node:os';
 import { performance } from 'node:perf_hooks';
-import { scan, silentLogger } from '../dist/index.js';
+import { fileURLToPath } from 'node:url';
+import { loadConfigFile, scan, silentLogger } from '../dist/index.js';
 import { createApp } from '../examples/vulnerable-app/server.mjs';
 
 const args = process.argv.slice(2);
@@ -20,7 +21,9 @@ const JSON_OUT = flag('--json', undefined);
 
 const readJson = (rel) => JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8'));
 const expected = readJson('../examples/vulnerable-app/expected-findings.json').findings;
-const { routes, identities } = readJson('../examples/vulnerable-app/pentry.config.json');
+const demoConfig = await loadConfigFile(
+  fileURLToPath(new URL('../examples/vulnerable-app/pentry.config.json', import.meta.url)),
+);
 const pkg = readJson('../package.json');
 
 async function startApp(hardened, latency) {
@@ -63,10 +66,7 @@ async function runMode(hardened, concurrency, latency = 0) {
   for (let i = 0; i < RUNS; i++) {
     const app = await startApp(hardened, latency);
     const t0 = performance.now();
-    last = await scan(
-      { target: app.url, routes, identities, concurrency },
-      { logger: silentLogger },
-    );
+    last = await scan({ ...demoConfig, target: app.url, concurrency }, { logger: silentLogger });
     times.push(performance.now() - t0);
     requests = app.stats.requests;
     peak = Math.max(peak, app.stats.peak);
@@ -106,7 +106,7 @@ const results = {
   os: `${platform()} ${release()}`,
   cpu: cpus()[0]?.model?.trim(),
   runs: RUNS,
-  routes: routes.length,
+  routes: demoConfig.routes.length,
   checks: new Set(expected.map((f) => f.check)).size,
   planted: expected.length,
   vulnerable: {

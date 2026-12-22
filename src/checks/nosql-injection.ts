@@ -105,6 +105,7 @@ export const nosqlInjectionCheck: Check = {
                 references: REFERENCES,
                 target: operatorRes.evidence.request.url,
                 evidence: operatorRes.evidence,
+                proof: operatorRes.body.slice(0, 120) || `HTTP ${operatorRes.status}`,
               }),
             ];
           }
@@ -124,6 +125,7 @@ export const nosqlInjectionCheck: Check = {
                 references: REFERENCES,
                 target: operatorRes.evidence.request.url,
                 evidence: operatorRes.evidence,
+                proof: operatorRes.body.slice(0, 120) || `HTTP ${operatorRes.status}`,
               }),
             ];
           }
@@ -165,6 +167,7 @@ export const nosqlInjectionCheck: Check = {
                 references: REFERENCES,
                 target: operatorRes.evidence.request.url,
                 evidence: operatorRes.evidence,
+                proof: operatorRes.body.slice(0, 120) || `HTTP ${operatorRes.status}`,
               }),
             ];
           }
@@ -183,6 +186,7 @@ export const nosqlInjectionCheck: Check = {
                 references: REFERENCES,
                 target: operatorRes.evidence.request.url,
                 evidence: operatorRes.evidence,
+                proof: operatorRes.body.slice(0, 120) || `HTTP ${operatorRes.status}`,
               }),
             ];
           }

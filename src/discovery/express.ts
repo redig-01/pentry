@@ -1,12 +1,13 @@
 import type { DiscoverOptions, RouteSpec } from '../types.js';
 
 interface Layer {
-  route?: { path?: string | string[]; methods?: Record<string, boolean> };
+  route?: { path?: unknown; methods?: Record<string, boolean> };
   name?: string;
   rawPath?: string;
   slash?: boolean;
   handle?: { stack?: Layer[] };
   regexp?: { source?: string; fast_slash?: boolean };
+  keys?: Array<{ name?: string | number }>;
 }
 
 interface ExpressApp {
@@ -15,9 +16,22 @@ interface ExpressApp {
   stack?: Layer[];
 }
 
+// Express 4 has a `router` getter that throws.
+export function expressStack(app: ExpressApp): Layer[] | undefined {
+  const read = (get: () => Layer[] | undefined) => {
+    try {
+      return get();
+    } catch {
+      return undefined;
+    }
+  };
+  const stack = app?._router?.stack ?? read(() => app?.router?.stack) ?? app?.stack;
+  return Array.isArray(stack) ? stack : undefined;
+}
+
 export function discoverExpressRoutes(app: ExpressApp, options: DiscoverOptions = {}): RouteSpec[] {
-  const stack = app?._router?.stack ?? app?.router?.stack ?? app?.stack;
-  if (!Array.isArray(stack)) {
+  const stack = expressStack(app);
+  if (!stack) {
     throw new Error(
       'discoverExpressRoutes: could not find the Express router stack. Pass your Express `app`.',
     );
@@ -45,6 +59,7 @@ function walk(
       const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path ?? ''];
       const methods = Object.keys(layer.route.methods ?? {}).filter((m) => m !== '_all');
       for (const p of paths) {
+        if (typeof p !== 'string') continue;
         const full = applyPathParams(normalize(prefix + p), pathParams);
         for (const method of methods.length ? methods : ['get']) {
           out.push({ path: full, method: method.toUpperCase() });
@@ -72,7 +87,12 @@ function extractMount(layer: Layer): string {
   const re = layer.regexp;
   if (!re || re.fast_slash || !re.source) return '';
   // Express 4: "^\\/api\\/?(?=\\/|$)" -> "/api"
-  const m = re.source.match(/^\^\\\/(.+?)\\\/\?\(\?=/);
+  let index = 0;
+  const source = re.source.replace(
+    /\(\?:\\?\/\(\[\^\/\]\+\?\)\)/g,
+    () => `\\/:${layer.keys?.[index++]?.name ?? 'id'}`,
+  );
+  const m = source.match(/^\^\\\/(.+?)\\\/\?\(\?=/);
   if (!m || !m[1]) return '';
   return `/${m[1].replace(/\\(.)/g, '$1')}`;
 }

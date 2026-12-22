@@ -49,13 +49,13 @@ const PATTERNS: Array<{ id: string; name: string; severity: Severity; pattern: R
     id: 'openai',
     name: 'OpenAI API key',
     severity: 'high',
-    pattern: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}T3BlbkFJ[A-Za-z0-9_-]{20,}\b/,
+    pattern: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,200}T3BlbkFJ[A-Za-z0-9_-]{20,200}/,
   },
   {
     id: 'anthropic',
     name: 'Anthropic API key',
     severity: 'high',
-    pattern: /\bsk-ant-[a-z]+\d{2}-[A-Za-z0-9_-]{80,}/,
+    pattern: /\bsk-ant-[a-z]{1,20}\d{2}-[A-Za-z0-9_-]{80,200}/,
   },
   {
     id: 'google',
@@ -72,6 +72,13 @@ interface Source {
   label: string;
   body: string;
   evidence: Evidence;
+}
+
+function maskedExcerpt(body: string, at: number, secret: string): string {
+  const start = Math.max(0, at - 60);
+  const end = Math.min(body.length, at + secret.length + 60);
+  const text = body.slice(start, at) + mask(secret) + body.slice(at + secret.length, end);
+  return `${start > 0 ? '…' : ''}${text.replace(/\s+/g, ' ').trim()}${end < body.length ? '…' : ''}`;
 }
 
 export const secretsCheck: Check = {
@@ -122,7 +129,11 @@ export const secretsCheck: Check = {
             target: source.evidence.request.url,
             evidence: {
               ...source.evidence,
-              response: { ...source.evidence.response, bodySnippet: undefined },
+              response: {
+                ...source.evidence.response,
+                bodySnippet: undefined,
+                excerpt: maskedExcerpt(source.body, match.index, match[0]),
+              },
             },
           }),
         );

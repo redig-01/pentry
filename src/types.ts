@@ -13,7 +13,62 @@ export type AppTarget =
   | { fetch: FetchHandler }
   | { callback: () => NodeRequestListener };
 
-export type AuthProvider = AuthConfig | ((baseUrl: string) => AuthConfig | Promise<AuthConfig>);
+export interface LoginRequest {
+  path: string;
+  method?: string;
+  body: Record<string, unknown>;
+  contentType?: 'json' | 'form';
+  token?: string;
+}
+
+export interface PasswordChange {
+  path: string;
+  method?: string;
+  body: Record<string, unknown>;
+  revert: Record<string, unknown>;
+}
+
+export interface LoginRecipe {
+  login: LoginRequest;
+  logout?: string | { path: string; method?: string };
+  check?: string;
+  changePassword?: PasswordChange;
+  passwordReset?: { path: string; field?: string; value?: string };
+}
+
+export interface BearerRecipe {
+  bearer: string;
+}
+
+// A file saved by Playwright's `context.storageState({ path })`.
+export interface StorageStateRecipe {
+  storageState: string;
+}
+
+export type AuthRecipe = LoginRecipe | BearerRecipe | StorageStateRecipe;
+
+export type AuthProvider =
+  | AuthConfig
+  | AuthRecipe
+  | ((baseUrl: string) => AuthConfig | Promise<AuthConfig>);
+
+export interface Policy {
+  // `/api/admin/**` (`*` is one segment) or a GraphQL field like `query.users`.
+  match: string;
+  methods?: string[];
+  protected?: boolean;
+  allow?: string[];
+  deny?: string[];
+}
+
+export interface DiscoverConfig {
+  openapi?: string | Record<string, unknown>;
+  graphql?: string | { endpoint?: string; schema?: string };
+  nextjs?: string | boolean;
+  sitemap?: boolean;
+  // HAR files, or directories of them, recorded by Playwright, Cypress or a browser.
+  har?: string | string[];
+}
 
 export interface CrawlOptions {
   maxPages?: number;
@@ -47,6 +102,7 @@ export interface ResponseEvidence {
   status: number;
   headers: Record<string, string>;
   bodySnippet?: string;
+  excerpt?: string;
 }
 
 export interface Evidence {
@@ -64,6 +120,15 @@ export interface Finding {
   target: string;
   fingerprint: string;
   evidence?: Evidence;
+  reproduce?: string;
+  // Text reports show findings that share a check and a group as one entry.
+  group?: string;
+}
+
+export interface GraphqlField {
+  kind: 'query' | 'mutation';
+  field: string;
+  probe?: { query: string; variables: Record<string, unknown>; strings: string[] };
 }
 
 export interface RouteSpec {
@@ -79,6 +144,9 @@ export interface RouteSpec {
   contentType?: 'json' | 'form';
   /** Optional body sent by access-control checks for POST/PUT/PATCH routes. */
   body?: Record<string, unknown> | string;
+  operation?: string;
+  graphql?: GraphqlField;
+  file?: string;
 }
 
 export interface ResolvedRoute {
@@ -90,6 +158,10 @@ export interface ResolvedRoute {
   deny: string[];
   contentType?: 'json' | 'form';
   body?: Record<string, unknown> | string;
+  operation?: string;
+  graphql?: GraphqlField;
+  source?: 'config' | 'discovered';
+  file?: string;
 }
 
 export interface AuthConfig {
@@ -109,6 +181,14 @@ export interface IgnoreRule {
   expires?: string; // YYYY-MM-DD. The finding comes back after this date.
 }
 
+export interface AcceptRule {
+  fingerprint?: string;
+  check?: string;
+  path?: string; // A path or glob, like `/api/admin/**`.
+  reason: string;
+  until: string; // YYYY-MM-DD, the last day the finding stays accepted.
+}
+
 export interface PentryConfig {
   target?: string;
   app?: AppTarget;
@@ -116,6 +196,7 @@ export interface PentryConfig {
   checks?: string[];
   exclude?: string[];
   ignore?: Array<string | IgnoreRule>;
+  accept?: AcceptRule[];
   overrides?: Record<string, CheckOverride>;
   baseline?: string;
   failOn?: Severity;
@@ -127,6 +208,11 @@ export interface PentryConfig {
   passiveOnly?: boolean;
   crawl?: CrawlConfig;
   maxBodyCapture?: number;
+  // On by default when no routes are listed.
+  discover?: boolean | DiscoverConfig;
+  policies?: Policy[];
+  // A git ref. Only routes whose code changed since then are scanned.
+  changedSince?: string;
 }
 
 export interface ResolvedConfig {
@@ -136,6 +222,7 @@ export interface ResolvedConfig {
   checks: string[];
   exclude: string[];
   ignore: IgnoreRule[];
+  accept?: AcceptRule[];
   overrides: Record<string, CheckOverride>;
   baseline?: string;
   failOn: Severity;
@@ -147,6 +234,17 @@ export interface ResolvedConfig {
   passiveOnly: boolean;
   crawl: { enabled: boolean; maxPages: number };
   maxBodyCapture: number;
+  discover: false | DiscoverConfig;
+  policies: Policy[];
+  recipes: Record<string, LoginRecipe>;
+  changedSince?: string;
+  partial?: PartialScan;
+}
+
+export interface PartialScan {
+  since: string;
+  scanned: number;
+  total: number;
 }
 
 export interface HttpRequestOptions {
@@ -156,6 +254,8 @@ export interface HttpRequestOptions {
   body?: string;
   includeAuth?: boolean;
   identity?: string;
+  auth?: AuthConfig;
+  maxBody?: number;
 }
 
 export interface HttpResponse {
@@ -178,8 +278,9 @@ export interface HttpClient {
   resolve(path: string): string;
 }
 
-export type FindingInput = Omit<Finding, 'checkId' | 'fingerprint'> & {
+export type FindingInput = Omit<Finding, 'checkId' | 'fingerprint' | 'reproduce'> & {
   key?: string;
+  proof?: string;
 };
 
 export interface CheckContext {
@@ -198,6 +299,7 @@ export interface Check {
   description: string;
   severity: Severity;
   passive: boolean;
+  serial?: boolean;
   run(ctx: CheckContext): Promise<Finding[]>;
 }
 

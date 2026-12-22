@@ -1,8 +1,9 @@
 export { scan, Scanner, silentLogger } from './scanner.js';
-export type { ScanOptions } from './scanner.js';
+export type { ScanInput, ScanOptions } from './scanner.js';
 
 export { ScanReport } from './report.js';
 export type {
+  FormatOptions,
   ReportFormat,
   ScanReportOptions,
   ReportStatus,
@@ -33,8 +34,15 @@ export {
   discoverHonoRoutes,
   discoverOpenApiRoutes,
 } from './discovery/index.js';
+export { discoverFastifyRoutes } from './discovery/fastify.js';
+export { discoverNextRoutes } from './discovery/nextjs.js';
+export { graphqlRoutes, parseIntrospection, parseSdl } from './discovery/graphql.js';
+export { toCurl } from './proof.js';
 
 export { pentryMatchers } from './matchers.js';
+export type { PentryAssertions } from './matchers.js';
+export { recordTraffic, cypressTasks, DEFAULT_TRAFFIC_DIR } from './recorder.js';
+export type { PlaywrightContext, RecordedRequest } from './recorder.js';
 
 export { builtInChecks, getCheck } from './checks/index.js';
 export {
@@ -61,6 +69,10 @@ export {
   sourceMapsCheck,
   sqlInjectionCheck,
   templateInjectionCheck,
+  massAssignmentCheck,
+  graphqlInjectionCheck,
+  userEnumerationCheck,
+  sessionCheck,
 } from './checks/index.js';
 
 export { createLogger } from './logger.js';
@@ -72,6 +84,17 @@ export type {
   NodeRequestListener,
   FetchHandler,
   AuthProvider,
+  AuthRecipe,
+  BearerRecipe,
+  StorageStateRecipe,
+  AcceptRule,
+  PartialScan,
+  LoginRecipe,
+  LoginRequest,
+  PasswordChange,
+  Policy,
+  DiscoverConfig,
+  GraphqlField,
   CrawlConfig,
   CrawlOptions,
   DiscoverOptions,

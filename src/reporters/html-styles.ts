@@ -101,6 +101,7 @@ details[open] summary strong {font-weight:620; font-size:16px}
 .detail dl div {display:grid; grid-template-columns:80px minmax(0,1fr); gap:12px; margin-top:10px}
 .detail dt {font-size:14px; font-weight:500}
 .request span {color:var(--muted); margin:0 3px}
+.proof {display:block; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.86em}
 a {color:var(--link); text-decoration:none}
 a:hover {text-decoration:underline}
 a .icon {width:13px; vertical-align:text-bottom; margin-left:4px}

@@ -140,6 +140,7 @@ export const jwtCheck: Check = {
             references: REFERENCES,
             target,
             evidence,
+            proof: `JWT header ${JSON.stringify(jwt.header)}, claims: ${Object.keys(jwt.payload).join(', ') || 'none'}`,
           }),
         );
 
@@ -185,7 +186,7 @@ export const jwtCheck: Check = {
 
     // Active JWT forgery verification on protected / allow-listed routes.
     const protectedRoutes = ctx.routes.filter(
-      (r) => r.method !== 'DELETE' && (r.protected || r.allow.length > 0),
+      (r) => r.method !== 'DELETE' && !r.graphql && (r.protected || r.allow.length > 0),
     );
     for (const route of protectedRoutes) {
       const routeAuth = defaultAuthForRoute(ctx.config, route);
@@ -239,6 +240,7 @@ export const jwtCheck: Check = {
               references: REFERENCES,
               target: res.evidence.request.url,
               evidence: stripSnippet(res.evidence),
+              proof: `Forged token accepted: HTTP ${res.status}`,
             }),
           );
         }
@@ -262,6 +264,7 @@ export const jwtCheck: Check = {
               references: REFERENCES,
               target: res.evidence.request.url,
               evidence: stripSnippet(res.evidence),
+              proof: `Forged token accepted: HTTP ${res.status}`,
             }),
           );
         }

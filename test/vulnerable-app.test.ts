@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { scan } from '../src/scanner.js';
 import { silentLogger } from '../src/logger.js';
+import { loadConfigFile } from '../src/config-file.js';
 // @ts-expect-error plain JS example app, no type declarations
 import { createApp } from '../examples/vulnerable-app/server.mjs';
 
@@ -17,12 +18,9 @@ const expected = JSON.parse(
     'utf8',
   ),
 ) as Expected;
-const config = JSON.parse(
-  readFileSync(new URL('../examples/vulnerable-app/pentry.config.json', import.meta.url), 'utf8'),
-) as {
-  routes: Array<string | { path: string; method?: string; protected?: boolean; allow?: string[] }>;
-  identities?: Record<string, { headers?: Record<string, string>; cookie?: string }>;
-};
+const { target: _target, ...config } = await loadConfigFile(
+  'examples/vulnerable-app/pentry.config.json',
+);
 
 let server: Server | undefined;
 
@@ -35,10 +33,7 @@ async function scanApp(hardened: boolean) {
   server = createServer(createApp({ hardened }));
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  return scan(
-    { target: `http://127.0.0.1:${port}`, routes: config.routes, identities: config.identities },
-    { logger: silentLogger },
-  );
+  return scan({ ...config, target: `http://127.0.0.1:${port}` }, { logger: silentLogger });
 }
 
 describe('examples/vulnerable-app', () => {

@@ -83,6 +83,7 @@ export const reflectedInputCheck: Check = {
               ],
               target: outcome.res.evidence.request.url,
               evidence: outcome.res.evidence,
+              proof: MARKER,
             }),
           ];
         }

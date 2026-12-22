@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve as resolvePath } from 'node:path';
+import { dirname, isAbsolute, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { PentryConfig } from './types.js';
 
@@ -33,7 +33,7 @@ export async function loadConfigFile(file: string): Promise<Partial<PentryConfig
       }
       throw error;
     }
-    return configObject(data, file);
+    return withLocalPaths(configObject(data, file), path);
   }
 
   let mod: { default?: Partial<PentryConfig> };
@@ -53,7 +53,46 @@ export async function loadConfigFile(file: string): Promise<Partial<PentryConfig
   if (!mod.default) {
     throw new Error(`Config file "${file}" must have a default export (e.g. defineConfig({...})).`);
   }
-  return configObject(mod.default, file);
+  return withLocalPaths(configObject(mod.default, file), path);
+}
+
+const SCHEMA_FILE = /\.(?:graphql|gql|json)$/i;
+
+// Schema files in a config file are relative to that file, like any other config.
+function withLocalPaths(config: Partial<PentryConfig>, path: string): Partial<PentryConfig> {
+  const local = (file: string) => {
+    if (isAbsolute(file) || file.startsWith('/') || /^https?:/i.test(file)) return file;
+    const candidate = resolvePath(dirname(path), file);
+    return existsSync(candidate) ? candidate : file;
+  };
+  const saved = <T>(provider: T): T => {
+    const file = (provider as { storageState?: unknown } | undefined)?.storageState;
+    return typeof file === 'string' ? { ...provider, storageState: local(file) } : provider;
+  };
+  const signedIn: Partial<PentryConfig> = {
+    ...config,
+    ...(config.auth ? { auth: saved(config.auth) } : {}),
+    ...(config.identities && typeof config.identities === 'object'
+      ? {
+          identities: Object.fromEntries(
+            Object.entries(config.identities).map(([name, provider]) => [name, saved(provider)]),
+          ),
+        }
+      : {}),
+  };
+  const discover = config.discover;
+  if (!discover || typeof discover !== 'object') return signedIn;
+  const next = { ...discover };
+  if (typeof next.openapi === 'string') next.openapi = local(next.openapi);
+  if (typeof next.graphql === 'string' && SCHEMA_FILE.test(next.graphql)) {
+    next.graphql = local(next.graphql);
+  } else if (next.graphql && typeof next.graphql === 'object' && next.graphql.schema) {
+    next.graphql = { ...next.graphql, schema: local(next.graphql.schema) };
+  }
+  if (typeof next.nextjs === 'string') next.nextjs = local(next.nextjs);
+  if (typeof next.har === 'string') next.har = local(next.har);
+  else if (Array.isArray(next.har)) next.har = next.har.map(local);
+  return { ...signedIn, discover: next };
 }
 
 function configObject(value: unknown, file: string): Partial<PentryConfig> {

@@ -8,7 +8,7 @@ Require pentry
 Set Shell bash
 Set FontSize 20
 Set Width 1280
-Set Height 820
+Set Height 1000
 Set Theme "Dracula"
 Set Padding 24
 Set TypingSpeed 32ms

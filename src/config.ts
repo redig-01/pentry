@@ -1,12 +1,17 @@
 import { resolveAppLogicalTarget } from './http/target.js';
 import { SEVERITIES } from './types.js';
 import type {
+  AcceptRule,
   AuthConfig,
   AuthProvider,
+  AuthRecipe,
   CrawlConfig,
+  DiscoverConfig,
   IgnoreRule,
+  LoginRecipe,
   PentryConfig,
   ResolvedConfig,
+  Policy,
   ResolvedRoute,
   RouteSpec,
   Severity,
@@ -83,7 +88,10 @@ export function resolveConfig(config: PentryConfig): ResolvedConfig {
   const auth = resolveSyncAuth(config.auth);
   const identities = resolveSyncIdentities(config.identities);
   const routes = normalizeRoutes(config.routes, identities);
-  const crawl = normalizeCrawl(config.crawl);
+  const policies = normalizePolicies(config.policies, identities);
+  const discover = normalizeDiscover(config.discover, config.routes);
+  const zeroConfig = discover !== false && config.discover === undefined;
+  const crawl = normalizeCrawl(config.crawl ?? (zeroConfig ? true : undefined));
 
   return {
     target,
@@ -92,6 +100,7 @@ export function resolveConfig(config: PentryConfig): ResolvedConfig {
     checks: config.checks ?? [],
     exclude: config.exclude ?? [],
     ignore: normalizeIgnore(config.ignore),
+    accept: normalizeAccept(config.accept),
     overrides: config.overrides ?? {},
     baseline: config.baseline,
     failOn: config.failOn ?? DEFAULTS.failOn,
@@ -103,12 +112,27 @@ export function resolveConfig(config: PentryConfig): ResolvedConfig {
     passiveOnly: config.passiveOnly ?? false,
     crawl,
     maxBodyCapture: config.maxBodyCapture ?? DEFAULTS.maxBodyCapture,
+    discover,
+    policies,
+    recipes: loginRecipes(config.identities),
+    changedSince: config.changedSince,
   };
+}
+
+export const isRecipe = (provider: unknown): provider is AuthRecipe =>
+  isPlainObject(provider) && ['login', 'bearer', 'storageState'].some((key) => key in provider);
+
+function staticAuth(provider: AuthProvider): AuthConfig {
+  if (typeof provider === 'function') return {};
+  if (isRecipe(provider)) {
+    return 'bearer' in provider ? { headers: { authorization: `Bearer ${provider.bearer}` } } : {};
+  }
+  return provider;
 }
 
 function resolveSyncAuth(provider: AuthProvider | undefined): AuthConfig | undefined {
   if (provider === undefined) return undefined;
-  return typeof provider === 'function' ? {} : provider;
+  return staticAuth(provider);
 }
 
 function resolveSyncIdentities(
@@ -116,10 +140,64 @@ function resolveSyncIdentities(
 ): Record<string, AuthConfig> {
   if (!raw) return {};
   const out: Record<string, AuthConfig> = {};
-  for (const [name, provider] of Object.entries(raw)) {
-    out[name] = typeof provider === 'function' ? {} : provider;
+  for (const [name, provider] of Object.entries(raw)) out[name] = staticAuth(provider);
+  return out;
+}
+
+function loginRecipes(raw: Record<string, AuthProvider> | undefined): Record<string, LoginRecipe> {
+  const out: Record<string, LoginRecipe> = {};
+  for (const [name, provider] of Object.entries(raw ?? {})) {
+    if (isRecipe(provider) && 'login' in provider) out[name] = provider;
   }
   return out;
+}
+
+// Listing routes yourself turns discovery off unless you ask for both.
+function normalizeDiscover(
+  discover: PentryConfig['discover'],
+  routes: PentryConfig['routes'],
+): false | DiscoverConfig {
+  if (discover === false) return false;
+  if (discover === undefined) {
+    const listed = (routes ?? []).some((r) => (typeof r === 'string' ? r : r.path) !== '/');
+    return listed ? false : {};
+  }
+  return discover === true ? {} : discover;
+}
+
+function normalizePolicies(
+  policies: Policy[] | undefined,
+  identities: Record<string, AuthConfig>,
+): Policy[] {
+  if (policies === undefined) return [];
+  if (!Array.isArray(policies)) throw new Error('policies must be a list.');
+  return policies.map((policy, i) => {
+    const label = `policies[${i}]`;
+    if (!isPlainObject(policy) || typeof policy.match !== 'string' || !policy.match.trim()) {
+      throw new Error(`${label} needs a "match" pattern.`);
+    }
+    if (!/^\/|^(?:query|mutation)\./.test(policy.match)) {
+      throw new Error(`${label}.match must start with "/", "query." or "mutation.".`);
+    }
+    if (
+      policy.methods !== undefined &&
+      (!Array.isArray(policy.methods) || policy.methods.some((m) => typeof m !== 'string'))
+    ) {
+      throw new Error(`${label}.methods must be a list of HTTP methods.`);
+    }
+    const allow = normalizeIdentityList(policy.allow, 'allow', label, identities);
+    const deny = normalizeIdentityList(policy.deny, 'deny', label, identities);
+    if (!policy.protected && !allow.length && !deny.length) {
+      throw new Error(`${label} needs "protected", "allow" or "deny".`);
+    }
+    return {
+      match: policy.match,
+      ...(policy.methods ? { methods: policy.methods.map((m) => m.toUpperCase()) } : {}),
+      protected: policy.protected ?? false,
+      allow,
+      deny,
+    };
+  });
 }
 
 function normalizeCrawl(crawl: CrawlConfig | undefined): { enabled: boolean; maxPages: number } {
@@ -160,7 +238,53 @@ export function validateAuthConfig(auth: unknown, label: string): asserts auth i
 
 function validateAuthProvider(provider: unknown, label: string): void {
   if (typeof provider === 'function') return;
+  if (isRecipe(provider)) return validateRecipe(provider, label);
   validateAuthConfig(provider, label);
+}
+
+function validateRecipe(recipe: AuthRecipe, label: string): void {
+  if ('bearer' in recipe) {
+    if (typeof recipe.bearer !== 'string' || !recipe.bearer.trim()) {
+      throw new Error(`${label}.bearer must be a nonempty string.`);
+    }
+    return;
+  }
+  if ('storageState' in recipe) {
+    if (typeof recipe.storageState !== 'string' || !recipe.storageState.trim()) {
+      throw new Error(`${label}.storageState must be a file path.`);
+    }
+    return;
+  }
+  const { login } = recipe;
+  if (!isPlainObject(login) || typeof login.path !== 'string' || !isPlainObject(login.body)) {
+    throw new Error(`${label}.login needs a "path" and a "body" object.`);
+  }
+  if (
+    login.contentType !== undefined &&
+    login.contentType !== 'json' &&
+    login.contentType !== 'form'
+  ) {
+    throw new Error(`${label}.login.contentType must be "json" or "form".`);
+  }
+  const { logout, changePassword, passwordReset } = recipe;
+  if (logout !== undefined && typeof logout !== 'string' && !isPlainObject(logout)) {
+    throw new Error(`${label}.logout must be a path or { path, method }.`);
+  }
+  if (
+    changePassword !== undefined &&
+    (!isPlainObject(changePassword) ||
+      typeof changePassword.path !== 'string' ||
+      !isPlainObject(changePassword.body) ||
+      !isPlainObject(changePassword.revert))
+  ) {
+    throw new Error(`${label}.changePassword needs "path", "body" and "revert".`);
+  }
+  if (
+    passwordReset !== undefined &&
+    (!isPlainObject(passwordReset) || typeof passwordReset.path !== 'string')
+  ) {
+    throw new Error(`${label}.passwordReset needs a "path".`);
+  }
 }
 
 function validatePolicy(config: PentryConfig): void {
@@ -219,6 +343,19 @@ function validatePolicy(config: PentryConfig): void {
       validateAuthProvider(auth, `identities.${name}`);
     }
   }
+  if (
+    config.discover !== undefined &&
+    typeof config.discover !== 'boolean' &&
+    !isPlainObject(config.discover)
+  ) {
+    throw new Error('discover must be a boolean or an object.');
+  }
+  if (
+    config.changedSince !== undefined &&
+    (typeof config.changedSince !== 'string' || !config.changedSince.trim())
+  ) {
+    throw new Error('changedSince must be a git ref.');
+  }
   if (config.passiveOnly !== undefined && typeof config.passiveOnly !== 'boolean') {
     throw new Error('passiveOnly must be a boolean.');
   }
@@ -251,17 +388,40 @@ function normalizeIgnore(ignore: Array<string | IgnoreRule> = []): IgnoreRule[] 
     if (!keys.length || keys.some((value) => typeof value !== 'string' || !value.trim())) {
       throw new Error('Ignore rules need a fingerprint or check ID.');
     }
-    if (rule.expires !== undefined) {
-      const value = rule.expires;
-      if (
-        typeof value !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-        !Number.isFinite(Date.parse(value)) ||
-        new Date(value).toISOString().slice(0, 10) !== value
-      ) {
-        throw new Error('Invalid ignore expiry date. Use YYYY-MM-DD.');
+    if (rule.expires !== undefined && !isCalendarDate(rule.expires)) {
+      throw new Error('Invalid ignore expiry date. Use YYYY-MM-DD.');
+    }
+    return rule;
+  });
+}
+
+const isCalendarDate = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(Date.parse(value)) &&
+  new Date(value).toISOString().slice(0, 10) === value;
+
+function normalizeAccept(accept: AcceptRule[] = []): AcceptRule[] {
+  if (!Array.isArray(accept)) throw new Error('accept must be a list.');
+  return accept.map((rule, i) => {
+    const label = `accept[${i}]`;
+    if (!isPlainObject(rule)) throw new Error(`${label} must be an object.`);
+    for (const key of ['fingerprint', 'check', 'path'] as const) {
+      const value: unknown = rule[key];
+      if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+        throw new Error(`${label}.${key} must be a nonempty string.`);
       }
     }
+    if (!rule.fingerprint && !rule.check) {
+      throw new Error(`${label} needs a "fingerprint" or a "check".`);
+    }
+    if (rule.path && !rule.path.startsWith('/')) {
+      throw new Error(`${label}.path must start with "/".`);
+    }
+    if (typeof rule.reason !== 'string' || !rule.reason.trim()) {
+      throw new Error(`${label} needs a "reason".`);
+    }
+    if (!isCalendarDate(rule.until)) throw new Error(`${label} needs "until" as YYYY-MM-DD.`);
     return rule;
   });
 }
@@ -289,7 +449,7 @@ function normalizeIdentityList(
   return out;
 }
 
-function normalizeRoutes(
+export function normalizeRoutes(
   routes: Array<string | RouteSpec> = [],
   identities: Record<string, AuthConfig> = {},
 ): ResolvedRoute[] {
@@ -302,7 +462,7 @@ function normalizeRoutes(
   for (const spec of specs) {
     const method = (spec.method ?? 'GET').toUpperCase();
     const path = spec.path.startsWith('/') ? spec.path : `/${spec.path}`;
-    const key = `${method} ${path}`;
+    const key = `${method} ${path}${spec.operation ? ` ${spec.operation}` : ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -336,6 +496,10 @@ function normalizeRoutes(
       deny,
       ...(spec.contentType !== undefined ? { contentType: spec.contentType } : {}),
       ...(spec.body !== undefined ? { body: spec.body } : {}),
+      ...(spec.operation !== undefined ? { operation: spec.operation } : {}),
+      ...(spec.graphql !== undefined ? { graphql: spec.graphql } : {}),
+      ...(spec.file !== undefined ? { file: spec.file } : {}),
+      source: 'config',
     });
   }
   return out;

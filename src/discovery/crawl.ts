@@ -1,11 +1,30 @@
-import { defaultAuthForRoute, isHtml, isStaticAssetPath } from '../checks/shared.js';
-import type { HttpClient, ResolvedConfig, ResolvedRoute } from '../types.js';
+import {
+  ASSET_BODY_LIMIT,
+  defaultAuthForRoute,
+  isHtml,
+  isStaticAssetPath,
+  isSuccess,
+  LOGOUT_PATH,
+  mapWithConcurrency,
+} from '../checks/shared.js';
+import { scriptEndpoints } from './scripts.js';
+import type { HttpClient, Logger, ResolvedConfig, ResolvedRoute } from '../types.js';
 
-const LOGOUT_PATH = /\/(?:logout|signout|sign-out|log-out)(?:\/|$)/i;
 const ANCHOR_HREF = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+const MAX_SCRIPTS = 20;
+const MAX_ENDPOINTS = 100;
 const FORM_BLOCK = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
 const FIELD_NAME =
   /<(?:input|select|textarea)\b[^>]*\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
+const tryUrl = (raw: string, base: URL): URL | undefined => {
+  try {
+    return new URL(raw, base);
+  } catch {
+    return undefined;
+  }
+};
 
 const attr = (attrs: string, name: string): string | undefined => {
   const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(
@@ -18,9 +37,12 @@ function mergeRoute(
   map: Map<string, ResolvedRoute>,
   route: ResolvedRoute,
   explicit: boolean,
+  mergeSlash = false,
 ): void {
-  const key = `${route.method} ${route.path}`;
-  const existing = map.get(key);
+  const keyFor = (path: string) => `${route.method} ${path} ${route.operation ?? ''}`;
+  const key = keyFor(route.path);
+  const twin = route.path.endsWith('/') ? route.path.slice(0, -1) : `${route.path}/`;
+  const existing = map.get(key) ?? (mergeSlash ? map.get(keyFor(twin)) : undefined);
   if (!existing) {
     map.set(key, {
       ...route,
@@ -41,6 +63,7 @@ export async function crawlRoutes(
   baseUrl: URL,
   config: ResolvedConfig,
   maxPages: number,
+  log?: Logger,
 ): Promise<ResolvedRoute[]> {
   const routesByKey = new Map<string, ResolvedRoute>();
   for (const route of config.routes) {
@@ -51,6 +74,8 @@ export async function crawlRoutes(
     (r) => r.method === 'GET' && !isStaticAssetPath(r.path) && !LOGOUT_PATH.test(r.path),
   );
   const visited = new Set<string>();
+  const scripts = new Map<string, ResolvedRoute>();
+  const inline: string[] = [];
 
   while (queue.length > 0 && visited.size < maxPages) {
     const current = queue.shift()!;
@@ -71,6 +96,17 @@ export async function crawlRoutes(
     if (res.status < 200 || res.status >= 300 || !isHtml(res)) continue;
 
     const currentUrl = new URL(res.evidence.request.url);
+
+    if (config.discover) {
+      for (const [, attrs = '', code = ''] of res.body.matchAll(SCRIPT)) {
+        const src = attr(attrs, 'src');
+        if (!src) inline.push(code);
+        else {
+          const url = tryUrl(src, currentUrl);
+          if (url?.origin === baseUrl.origin) scripts.set(url.pathname + url.search, current);
+        }
+      }
+    }
 
     for (const match of res.body.matchAll(ANCHOR_HREF)) {
       const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
@@ -95,7 +131,7 @@ export async function crawlRoutes(
         allow: [],
         deny: [],
       };
-      mergeRoute(routesByKey, discovered, false);
+      mergeRoute(routesByKey, discovered, false, Boolean(config.discover));
       if (!visited.has(target.pathname) && visited.size + queue.length < maxPages) {
         queue.push(discovered);
       }
@@ -136,5 +172,62 @@ export async function crawlRoutes(
     }
   }
 
+  for (const route of await endpointsFrom(http, config, scripts, inline, log)) {
+    mergeRoute(routesByKey, route, false, true);
+  }
   return [...routesByKey.values()];
+}
+
+// Single-page apps call their API from the bundle, so there are no links to follow.
+async function endpointsFrom(
+  http: HttpClient,
+  config: ResolvedConfig,
+  scripts: Map<string, ResolvedRoute>,
+  inline: string[],
+  log?: Logger,
+): Promise<ResolvedRoute[]> {
+  if (scripts.size > MAX_SCRIPTS) {
+    log?.warn(
+      `Read ${MAX_SCRIPTS} of ${scripts.size} scripts for API calls. List missing routes yourself.`,
+    );
+  }
+  const sources = await mapWithConcurrency(
+    [...scripts].slice(0, MAX_SCRIPTS),
+    config.concurrency,
+    async ([path, page]) => {
+      const res = await http
+        .request({
+          method: 'GET',
+          path,
+          maxBody: ASSET_BODY_LIMIT,
+          ...defaultAuthForRoute(config, page),
+        })
+        .catch(() => undefined);
+      return res && isSuccess(res) && !isHtml(res) ? res.body : '';
+    },
+  );
+  const all = scriptEndpoints([...inline, ...sources].join('\n'));
+  if (all.length > MAX_ENDPOINTS) {
+    log?.warn(
+      `Using ${MAX_ENDPOINTS} of ${all.length} API calls found in scripts. List the rest yourself.`,
+    );
+  }
+  const candidates = all.slice(0, MAX_ENDPOINTS);
+  const checked = await mapWithConcurrency(candidates, config.concurrency, async (spec) => {
+    const route: ResolvedRoute = {
+      path: spec.path,
+      method: 'GET',
+      protected: false,
+      params: spec.params ?? [],
+      allow: [],
+      deny: [],
+    };
+    const res = await http
+      .request({ method: 'GET', path: route.path, ...defaultAuthForRoute(config, route) })
+      .catch(() => undefined);
+    // A page here is the app's fallback, not an endpoint.
+    if (!res || res.status === 404 || res.status === 405 || isHtml(res)) return undefined;
+    return route;
+  });
+  return checked.filter((route): route is ResolvedRoute => route !== undefined);
 }

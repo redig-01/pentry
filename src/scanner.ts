@@ -1,13 +1,27 @@
 import { readBaseline, validateBaselineTarget, type Baseline } from './baseline.js';
 import { builtInChecks } from './checks/index.js';
-import { defaultAuthForRoute } from './checks/shared.js';
-import { resolveConfig, validateAuthConfig } from './config.js';
+import {
+  ASSET_BODY_LIMIT,
+  defaultAuthForRoute,
+  isStaticAssetPath,
+  LOGOUT_PATH,
+} from './checks/shared.js';
+import { login } from './auth.js';
+import { isRecipe, normalizeRoutes, resolveConfig, validateAuthConfig } from './config.js';
+import { discover } from './discovery/auto.js';
 import { crawlRoutes } from './discovery/crawl.js';
+import { isLoopback, loadRecordings } from './discovery/har.js';
+import { readStorageState } from './discovery/storage-state.js';
+import { affectedRoutes, changedFiles } from './changed.js';
+import { frameworkFromHeader, frameworkOf, frameworkOfProject, hintFor } from './hints.js';
+import { applyPolicies } from './policies.js';
+import { toCurl, withProof } from './proof.js';
 import { FetchHttpClient } from './http/client.js';
 import { startAppTarget } from './http/target.js';
 import { createLogger, silentLogger } from './logger.js';
 import { ScanReport } from './report.js';
 import type {
+  AppTarget,
   AuthConfig,
   AuthProvider,
   Check,
@@ -18,9 +32,11 @@ import type {
   HttpResponse,
   IgnoreRule,
   Logger,
+  HttpClient,
   PentryConfig,
   ResolvedConfig,
   ResolvedRoute,
+  RouteSpec,
 } from './types.js';
 
 export interface ScanOptions {
@@ -30,7 +46,22 @@ export interface ScanOptions {
   baseline?: Baseline;
 }
 
-export async function scan(config: PentryConfig, options: ScanOptions = {}): Promise<ScanReport> {
+export type ScanInput = PentryConfig | AppTarget | string;
+
+function isApp(input: PentryConfig | AppTarget): input is AppTarget {
+  if (typeof input === 'function') return true;
+  const obj = input as unknown as Record<string, unknown>;
+  return ['fetch', 'callback', 'listen', 'ready'].some((key) => typeof obj?.[key] === 'function');
+}
+
+function toConfig(input: ScanInput): PentryConfig {
+  if (typeof input === 'string') return { target: input };
+  return isApp(input) ? { app: input } : input;
+}
+
+/** Takes a config, or just the app or URL when the defaults are fine. */
+export async function scan(input: ScanInput, options: ScanOptions = {}): Promise<ScanReport> {
+  const config = toConfig(input);
   const resolved = resolveConfig(config);
   const baseline =
     options.baseline ?? (resolved.baseline ? readBaseline(resolved.baseline) : undefined);
@@ -41,8 +72,29 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
   const started = config.app ? await startAppTarget(config.app) : undefined;
   try {
     const runtimeBaseUrl = started ? new URL(started.url) : resolved.baseUrl;
-    const auth = await resolveAuthProvider(config.auth, runtimeBaseUrl.origin, 'auth');
-    const identities = await resolveIdentityProviders(config.identities, runtimeBaseUrl.origin);
+    const bootstrap = new FetchHttpClient(
+      { ...resolved, auth: undefined, identities: {} },
+      runtimeBaseUrl,
+    );
+    const recorded = harOf(resolved)
+      ? loadRecordings(harOf(resolved)!, runtimeBaseUrl, process.cwd())
+      : undefined;
+    if (recorded?.dropped) {
+      logger.warn(
+        `The recording has too many routes, so ${recorded.dropped} were left out. Split it into smaller scans.`,
+      );
+    }
+    if (recorded?.expired && !config.auth) {
+      throw new Error('The recorded session has expired. Record it again, or set `auth`.');
+    }
+    const auth =
+      (await resolveAuthProvider(config.auth, runtimeBaseUrl.origin, 'auth', bootstrap)) ??
+      recorded?.auth;
+    const identities = await resolveIdentityProviders(
+      config.identities,
+      runtimeBaseUrl.origin,
+      bootstrap,
+    );
 
     let reportConfig: ResolvedConfig = started
       ? {
@@ -67,19 +119,56 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
 
     const http = new FetchHttpClient(reportConfig, runtimeBaseUrl);
 
+    if (reportConfig.discover) {
+      const found = await discover({
+        http,
+        baseUrl: runtimeBaseUrl,
+        discover: reportConfig.discover,
+        app: config.app,
+        recorded: recorded?.routes,
+        log: logger,
+      });
+      const routes = mergeDiscovered(reportConfig.routes, found.routes, identities);
+      reportConfig = { ...reportConfig, routes };
+      const sources = Object.entries(found.sources).map(([name, n]) => `${name} ${n}`);
+      if (sources.length) logger.info(`Discovered routes from ${sources.join(', ')}.`);
+    }
+
     if (reportConfig.crawl.enabled) {
       const routes = await crawlRoutes(
         http,
         runtimeBaseUrl,
         reportConfig,
         reportConfig.crawl.maxPages,
+        logger,
       );
       reportConfig = { ...reportConfig, routes };
     }
+    reportConfig = {
+      ...reportConfig,
+      routes: applyPolicies(reportConfig.routes, reportConfig.policies),
+    };
+
+    if (reportConfig.changedSince) {
+      const { root, files } = changedFiles(reportConfig.changedSince, process.cwd());
+      const total = reportConfig.routes.length;
+      const { routes, full, reason } = affectedRoutes(reportConfig.routes, files, root);
+      const since = reportConfig.changedSince;
+      reportConfig = {
+        ...reportConfig,
+        routes,
+        ...(full ? {} : { partial: { since, scanned: routes.length, total } }),
+      };
+      logger.info(
+        full
+          ? `Scanning every route: ${reason}.`
+          : `Scanning ${routes.length} of ${total} routes changed since ${since} (${reason}).`,
+      );
+    }
 
     logger.info(
-      `Scanning ${reportConfig.target} with ${checks.length} check(s) ` +
-        `(concurrency ${reportConfig.concurrency})…`,
+      `Scanning ${reportConfig.target}: ${reportConfig.routes.length} route(s), ` +
+        `${checks.length} check(s) (concurrency ${reportConfig.concurrency})…`,
     );
 
     // Results stay in check order no matter which check finishes first.
@@ -90,7 +179,12 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
       const key = `${route.method} ${route.path} ${authKey}`;
       let pending = observed.get(key);
       if (!pending) {
-        pending = http.request({ method: route.method, path: route.path, ...auth });
+        pending = http.request({
+          method: route.method,
+          path: route.path,
+          ...auth,
+          ...(isStaticAssetPath(route.path) ? { maxBody: ASSET_BODY_LIMIT } : {}),
+        });
         observed.set(key, pending);
       }
       return pending;
@@ -98,7 +192,8 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
 
     const perCheck: Finding[][] = new Array(checks.length).fill(null).map(() => []);
     const failures = new Set<string>();
-    await runWithConcurrency(checks, reportConfig.concurrency, async (check, index) => {
+    const indexed = checks.map((check, index) => ({ check, index }));
+    const runCheck = async ({ check, index }: { check: Check; index: number }) => {
       logger.debug(`running check: ${check.id}`);
       const ctx = createContext(
         check,
@@ -115,7 +210,13 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
         failures.add(check.id);
         logger.warn(`check "${check.id}" errored and was skipped: ${describeError(error)}`);
       }
-    });
+    };
+    await runWithConcurrency(
+      indexed.filter(({ check }) => !check.serial),
+      reportConfig.concurrency,
+      runCheck,
+    );
+    for (const item of indexed.filter(({ check }) => check.serial)) await runCheck(item);
     const fingerprints = new Set<string>();
     const allFindings = perCheck.flat().filter((f) => {
       if (fingerprints.has(f.fingerprint)) return false;
@@ -123,7 +224,22 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
       return true;
     });
 
-    const overridden = applyOverrides(allFindings, reportConfig);
+    const homePage = async (): Promise<HttpResponse | undefined> => {
+      const root = reportConfig.routes.find((r) => r.path === '/' && r.method === 'GET');
+      return root && observe(root).catch(() => undefined);
+    };
+    const framework =
+      frameworkOf(config.app) ??
+      frameworkFromHeader((await homePage())?.headers['x-powered-by']) ??
+      (config.app || !isLoopback(runtimeBaseUrl.hostname)
+        ? undefined
+        : frameworkOfProject(process.cwd()));
+
+    const hinted = allFindings.map((f) => {
+      const hint = hintFor(f.checkId, framework);
+      return hint ? { ...f, remediation: `${f.remediation} ${hint}` } : f;
+    });
+    const overridden = applyOverrides(hinted, reportConfig);
     const filtered = applyIgnores(overridden, reportConfig.ignore, new Date(), logger);
     const failedChecks = checks.map((c) => c.id).filter((id) => failures.has(id));
     return new ScanReport(filtered, reportConfig, checks, { baseline, failedChecks });
@@ -134,7 +250,7 @@ export async function scan(config: PentryConfig, options: ScanOptions = {}): Pro
 
 export class Scanner {
   constructor(
-    private readonly config: PentryConfig,
+    private readonly config: ScanInput,
     private readonly options: ScanOptions = {},
   ) {}
 
@@ -142,6 +258,8 @@ export class Scanner {
     return scan(this.config, this.options);
   }
 }
+
+const harOf = (config: ResolvedConfig) => (config.discover ? config.discover.har : undefined);
 
 function selectChecks(config: ResolvedConfig, options: ScanOptions): Check[] {
   const base = options.replaceChecks ? [] : builtInChecks;
@@ -167,13 +285,54 @@ function selectChecks(config: ResolvedConfig, options: ScanOptions): Check[] {
   return checks;
 }
 
+const OVERWRITES = new Set(['PUT', 'PATCH', 'DELETE']);
+
+function mergeDiscovered(
+  routes: ResolvedRoute[],
+  found: RouteSpec[],
+  identities: Record<string, AuthConfig>,
+): ResolvedRoute[] {
+  const key = (r: { method?: string; path: string; operation?: string }) =>
+    `${(r.method ?? 'GET').toUpperCase()} ${r.path} ${r.operation ?? ''}`;
+  const known = new Set(routes.map(key));
+  const added = normalizeRoutes(
+    found.filter((r) => !known.has(key(r)) && !LOGOUT_PATH.test(r.path)),
+    identities,
+  )
+    .filter((r) => !known.has(key(r)))
+    .map((r) => ({
+      ...r,
+      source: 'discovered' as const,
+      // A spec marking DELETE as authenticated isn't permission to try it. A policy is.
+      protected: r.protected && !OVERWRITES.has(r.method),
+    }));
+  return [...routes, ...added];
+}
+
 async function resolveAuthProvider(
   provider: AuthProvider | undefined,
   baseUrl: string,
   label: string,
+  http: HttpClient,
 ): Promise<AuthConfig | undefined> {
   if (provider === undefined) return undefined;
-  const resolved = typeof provider === 'function' ? await provider(baseUrl) : provider;
+  let resolved: AuthConfig;
+  if (typeof provider === 'function') resolved = await provider(baseUrl);
+  else if (isRecipe(provider)) {
+    if ('bearer' in provider) return { headers: { authorization: `Bearer ${provider.bearer}` } };
+    if ('storageState' in provider) {
+      try {
+        return readStorageState(provider.storageState, new URL(baseUrl));
+      } catch (error) {
+        throw new Error(`${label}: ${describeError(error)}`, { cause: error });
+      }
+    }
+    try {
+      resolved = (await login(http, provider.login)).auth;
+    } catch (error) {
+      throw new Error(`${label}: ${describeError(error)}`, { cause: error });
+    }
+  } else resolved = provider;
   validateAuthConfig(resolved, label);
   return resolved;
 }
@@ -181,13 +340,12 @@ async function resolveAuthProvider(
 async function resolveIdentityProviders(
   providers: Record<string, AuthProvider> | undefined,
   baseUrl: string,
+  http: HttpClient,
 ): Promise<Record<string, AuthConfig>> {
   const out: Record<string, AuthConfig> = {};
   if (!providers) return out;
   for (const [name, provider] of Object.entries(providers)) {
-    const resolved = typeof provider === 'function' ? await provider(baseUrl) : provider;
-    validateAuthConfig(resolved, `identities.${name}`);
-    out[name] = resolved;
+    out[name] = (await resolveAuthProvider(provider, baseUrl, `identities.${name}`, http))!;
   }
   return out;
 }
@@ -216,10 +374,10 @@ function createContext(
     routes: config.routes,
     log: logger,
     finding(input: FindingInput): Finding {
-      const { key, ...rest } = input;
+      const { key, proof, ...rest } = input;
       const rawTarget = rest.target || config.target;
       const target = rewriteTarget ? rewriteTarget(rawTarget) : rawTarget;
-      let evidence: Evidence | undefined = rest.evidence;
+      let evidence: Evidence | undefined = rest.evidence && withProof(rest.evidence, proof);
       if (rewriteTarget && evidence) {
         evidence = {
           ...evidence,
@@ -233,6 +391,7 @@ function createContext(
         ...rest,
         target,
         evidence,
+        ...(evidence ? { reproduce: toCurl(evidence) } : {}),
         checkId: check.id,
         fingerprint: `${check.id}:${target}:${key ?? rest.title}`,
       };

@@ -20,24 +20,30 @@ export const cacheControlCheck: Check = {
       const cacheable = cc === '' || /public|max-age=(?!0)\d/.test(cc);
 
       if (!safe && cacheable) {
-        findings.push(
-          ctx.finding({
-            key: route.path,
-            title: `Sensitive response is cacheable: ${route.path}`,
-            severity: 'low',
-            description:
-              `${route.method} ${route.path} returns sensitive content (${
-                res.setCookies.length ? 'sets a cookie' : 'JSON'
-              }) with a cache policy of "${cc || '(none)'}". It may be stored by browsers or ` +
-              'intermediary caches and served to another user.',
-            remediation:
-              'Set "Cache-Control: no-store" (or at least "private, no-cache") on responses ' +
-              'containing user-specific or sensitive data.',
-            references: ['https://developer.mozilla.org/docs/Web/HTTP/Headers/Cache-Control'],
-            target: res.evidence.request.url,
-            evidence: res.evidence,
-          }),
-        );
+        const finding = ctx.finding({
+          key: route.path,
+          title: `Sensitive response is cacheable: ${route.path}`,
+          severity: 'low',
+          ...(route.source === 'config'
+            ? {}
+            : { group: res.setCookies.length ? 'cookie' : 'json' }),
+          description:
+            `${route.method} ${route.path} returns sensitive content (${
+              res.setCookies.length ? 'sets a cookie' : 'JSON'
+            }) with a cache policy of "${cc || '(none)'}". It may be stored by browsers or ` +
+            'intermediary caches and served to another user.',
+          remediation:
+            'Set "Cache-Control: no-store" (or at least "private, no-cache") on responses ' +
+            'containing user-specific or sensitive data.',
+          references: ['https://developer.mozilla.org/docs/Web/HTTP/Headers/Cache-Control'],
+          target: res.evidence.request.url,
+          evidence: res.evidence,
+          proof:
+            res.headers['cache-control'] !== undefined
+              ? 'cache-control'
+              : 'No Cache-Control header',
+        });
+        findings.push(finding);
       }
     }
 

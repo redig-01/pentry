@@ -86,6 +86,7 @@ export const cookiesCheck: Check = {
               references: REFERENCES,
               target: res.evidence.request.url,
               evidence: res.evidence,
+              proof: `set-cookie: ${cookie.replace(/=[^;]*/, '=[redacted]')}`,
             }),
           );
         }
@@ -108,6 +109,7 @@ export const cookiesCheck: Check = {
               ],
               target: res.evidence.request.url,
               evidence: res.evidence,
+              proof: `set-cookie: ${cookie.replace(/=[^;]*/, '=[redacted]')}`,
             }),
           );
         }

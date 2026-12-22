@@ -84,6 +84,7 @@ export function scopeFor(config: ResolvedConfig, checkIds: readonly string[]): s
         [...r.allow].sort(),
         [...r.deny].sort(),
         r.contentType ?? null,
+        ...(r.operation ? [r.operation] : []),
       ]),
     )
     .sort();
@@ -108,7 +109,10 @@ export function createBaseline(report: ScanReport, createdAt: string): BaselineF
     createdAt,
     target: report.config.target,
     scope: report.scope,
-    fingerprints: [...new Set(report.findings.map((f) => f.fingerprint))].sort(),
+    // An accept rule has an end date. Copying it here would make it permanent.
+    fingerprints: [
+      ...new Set(report.findings.filter((f) => !report.acceptedBy(f)).map((f) => f.fingerprint)),
+    ].sort(),
   };
 }
 

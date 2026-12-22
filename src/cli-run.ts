@@ -2,6 +2,7 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { builtInChecks } from './checks/index.js';
 import { scan } from './scanner.js';
+import { isRecipe } from './config.js';
 import { findConfigFile, loadConfigFile } from './config-file.js';
 import { createBaseline, writeBaseline, DEFAULT_BASELINE_PATH } from './baseline.js';
 import { scaffoldInit } from './init.js';
@@ -18,17 +19,22 @@ const HELP = `
 ${colors.bold('Pentry')}: security tests for your web app.
 
 ${colors.bold('Usage')}
-  pentry scan <target> [options]
+  pentry scan [target] [options]
   pentry <target> [options]
   pentry init
   pentry baseline <target> [--output <file>]
 
 ${colors.bold('Commands')}
   scan        Scan a target and report findings (default)
-  init        Scaffold a pentry config + a starter security test
+  init        Write a config file and a starter test (optional)
   baseline    Record current findings so only NEW issues fail later runs
 
+With no target and no config, Pentry looks for an app on common local ports.
+With no routes listed, it finds them itself: OpenAPI, GraphQL, Next.js, robots.txt,
+sitemap.xml and links on your pages.
+
 ${colors.bold('Examples')}
+  pentry scan
   pentry scan http://localhost:3000
   pentry scan http://localhost:3000 --routes /api/users,/api/admin --fail-on high
   pentry scan http://localhost:3000 --format markdown --output report.md
@@ -42,12 +48,18 @@ ${colors.bold('Options')}
   --format <fmt>        Output format: console|json|sarif|junit|markdown|html (default: console)
   --output <file>       Write the report to a file instead of stdout
   --summary <file>      Also append a Markdown report to this file (e.g. $GITHUB_STEP_SUMMARY)
+  --proof               Include the curl command for each finding in Markdown reports
   --only <ids>          Run only these check IDs (comma-separated)
   --exclude <ids>       Skip these check IDs (comma-separated)
   --passive             Run only passive checks (no active probes)
   --list-checks         List all built-in checks and exit
   --header <Name: Val>  Auth header sent on authenticated requests (repeatable)
   --cookie <value>      Auth Cookie header sent on authenticated requests
+  --openapi <file|path> Read routes from an OpenAPI/Swagger JSON file or URL path
+  --graphql <path|file> GraphQL endpoint, or a .graphql/.json schema file
+  --har <file|dir>      Add the routes and session from recorded browser traffic (.har)
+  --changed <ref>       Only scan routes whose code changed since a git ref (e.g. origin/main)
+  --no-discover         Only scan the routes you list
   --crawl               Follow same-origin links and forms from configured routes
   --max-pages <n>       Max pages to visit when --crawl is enabled (default: 25)
   --ignore <list>       Suppress finding fingerprints or check IDs (comma-separated)
@@ -99,6 +111,8 @@ function parseArgs(argv: string[]): CliArgs {
     'passive',
     'list-checks',
     'crawl',
+    'no-discover',
+    'proof',
   ]);
   const valued = new Set([
     'routes',
@@ -117,6 +131,10 @@ function parseArgs(argv: string[]): CliArgs {
     'header',
     'cookie',
     'max-pages',
+    'openapi',
+    'graphql',
+    'har',
+    'changed',
   ]);
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -175,7 +193,7 @@ function buildAuth(
   const envCookie = process.env.PENTRY_AUTH_COOKIE?.trim();
   const hasOverride = Boolean(envHeader || envCookie || cliHeaders.length > 0 || cliCookie);
   if (!hasOverride) return fileAuth;
-  if (typeof fileAuth === 'function') return fileAuth;
+  if (typeof fileAuth === 'function' || isRecipe(fileAuth)) return fileAuth;
 
   const base: AuthConfig = fileAuth ? { ...fileAuth } : {};
   const mergedHeaders: Record<string, string> = { ...(base.headers ?? {}) };
@@ -215,8 +233,21 @@ function buildConfig(
     cliHeaders,
     typeof flags.cookie === 'string' ? flags.cookie : undefined,
   );
+  const fileDiscover = fileConfig.discover;
+  const named = {
+    ...(typeof flags.openapi === 'string' ? { openapi: flags.openapi } : {}),
+    ...(typeof flags.graphql === 'string' ? { graphql: flags.graphql } : {}),
+    ...(typeof flags.har === 'string' ? { har: flags.har } : {}),
+  };
+  const discover =
+    flags['no-discover'] === true
+      ? false
+      : Object.keys(named).length
+        ? { ...(typeof fileDiscover === 'object' ? fileDiscover : {}), ...named }
+        : fileDiscover;
   return {
     ...fileConfig,
+    discover,
     ...(target !== undefined ? { target } : { target: undefined }),
     ...(app !== undefined ? { app } : { app: undefined }),
     routes: list(flags.routes) ?? fileConfig.routes,
@@ -229,6 +260,7 @@ function buildConfig(
     passiveOnly: flags.passive === true || fileConfig.passiveOnly,
     crawl,
     auth,
+    changedSince: typeof flags.changed === 'string' ? flags.changed : fileConfig.changedSince,
     timeout: flags.timeout ? Number(flags.timeout) : fileConfig.timeout,
     concurrency: flags.concurrency ? Number(flags.concurrency) : fileConfig.concurrency,
   };
@@ -264,8 +296,11 @@ async function runBaseline(
   cliHeaders: string[],
 ): Promise<number> {
   const config = buildConfig(explicitTarget, fileConfig, flags, cliHeaders);
-  // Generating a snapshot must not depend on a previous snapshot being present.
-  const report = await scan({ ...config, baseline: undefined }, { logger: silentLogger });
+  // A snapshot covers every route and doesn't depend on a previous one.
+  const report = await scan(
+    { ...config, baseline: undefined, changedSince: undefined },
+    { logger: silentLogger },
+  );
   if (!report.complete) {
     process.stderr.write(`${report.failureSummary()}\nBaseline was not written.\n`);
     return 2;
@@ -340,8 +375,14 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   const args = command === 'scan' ? positional.slice(1) : positional;
-  const explicitTarget = args[0];
-  if (!explicitTarget && !fileConfig.target && !fileConfig.app) return missingTarget();
+  let explicitTarget = args[0];
+  if (!explicitTarget && !fileConfig.target && !fileConfig.app) {
+    explicitTarget = await findLocalApp();
+    if (!explicitTarget) return missingTarget();
+    if (flags.quiet !== true) {
+      process.stderr.write(colors.gray(`No target given. Found an app at ${explicitTarget}.\n`));
+    }
+  }
 
   const config = buildConfig(explicitTarget, fileConfig, flags, headers);
   const format = ((flags.format as ReportFormat) ?? 'console') as ReportFormat;
@@ -356,7 +397,8 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   const report = await scan(config, { logger });
-  const output = brief ? report.brief() : report.format(format);
+  const markdown = { proof: flags.proof === true };
+  const output = brief ? report.brief() : report.format(format, markdown);
 
   // A failed report write must not leave a passing summary for CI to publish.
   if (typeof flags.output === 'string') {
@@ -365,7 +407,7 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   if (typeof flags.summary === 'string') {
-    appendFileSync(flags.summary, `${report.format('markdown')}\n`, 'utf8');
+    appendFileSync(flags.summary, `${report.format('markdown', markdown)}\n`, 'utf8');
   }
 
   if (typeof flags.output !== 'string') {
@@ -375,8 +417,33 @@ export async function runCli(argv: string[]): Promise<number> {
   return report.exitCode;
 }
 
+const COMMON_PORTS = [3000, 5173, 8080, 8000, 4000, 5000, 4200, 3001, 8787];
+
+async function answers(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(800) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function findLocalApp(ports = COMMON_PORTS): Promise<string | undefined> {
+  const found = await Promise.all(
+    ports.map(async (port) => {
+      for (const host of ['localhost', '127.0.0.1']) {
+        if (await answers(`http://${host}:${port}/`)) return `http://${host}:${port}`;
+      }
+      return undefined;
+    }),
+  );
+  return found.find(Boolean);
+}
+
 function missingTarget(): number {
-  process.stderr.write(colors.red('Error: no target specified.\n\n'));
+  process.stderr.write(
+    colors.red('Error: no target given, and no app found on common local ports.\n\n'),
+  );
   process.stdout.write(`${HELP}\n`);
   return 2;
 }

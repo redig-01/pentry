@@ -38,14 +38,16 @@ export const csrfCheck: Check = {
     const findings: Finding[] = [];
     for (const { route, res } of observations) {
       if (!isHtml(res)) continue;
-      for (const [, attrs, inner] of res.body.matchAll(FORM)) {
+      for (const [form, attrs, inner] of res.body.matchAll(FORM)) {
         if ((attr(attrs!, 'method') ?? 'get').toLowerCase() !== 'post') continue;
         if (TOKEN_FIELD.test(inner!)) continue;
 
         const action = attr(attrs!, 'action') || route.path;
+        let target = action;
         try {
           const resolvedAction = new URL(action, res.evidence.request.url);
           if (resolvedAction.origin !== ctx.baseUrl.origin) continue;
+          target = resolvedAction.pathname;
         } catch {
           // Keep non-URL action values as-is.
         }
@@ -55,6 +57,7 @@ export const csrfCheck: Check = {
             key: `${route.path}:${action}`,
             title: `POST form without CSRF token: ${label}`,
             severity: 'medium',
+            ...(route.source === 'config' ? {} : { group: target }),
             description:
               `The form on ${label} posts to ${action} with no anti-CSRF token, and ${reason}. ` +
               'Another site can submit this form on behalf of a logged-in user.',
@@ -67,6 +70,7 @@ export const csrfCheck: Check = {
             ],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: form.slice(0, form.indexOf('>') + 1),
           }),
         );
       }

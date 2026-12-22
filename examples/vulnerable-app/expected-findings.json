@@ -130,8 +130,44 @@
     {
       "check": "access-control",
       "severity": "high",
+      "path": "/api/admin/users",
+      "title": "Broken authorization: \"alice\" can access /api/admin/users"
+    },
+    {
+      "check": "access-control",
+      "severity": "high",
+      "path": "/api/admin/users",
+      "title": "Broken authorization: \"bob\" can access /api/admin/users"
+    },
+    {
+      "check": "access-control",
+      "severity": "high",
       "path": "/api/invoices/1",
       "title": "Broken authorization: \"bob\" can access /api/invoices/1"
+    },
+    {
+      "check": "access-control",
+      "severity": "high",
+      "path": "/graphql",
+      "title": "Protected route reachable without authentication: query users (/graphql)"
+    },
+    {
+      "check": "access-control",
+      "severity": "high",
+      "path": "/api/reports",
+      "title": "POST /api/reports works without authentication; GET requires it"
+    },
+    {
+      "check": "access-control",
+      "severity": "high",
+      "path": "/api/invoices",
+      "title": "List endpoint leaks objects: \"bob\" sees /api/invoices/1 in /api/invoices"
+    },
+    {
+      "check": "mass-assignment",
+      "severity": "high",
+      "path": "/api/profile",
+      "title": "Mass assignment on PATCH /api/profile: role, verified accepted"
     },
     {
       "check": "reflected-input",
@@ -162,6 +198,12 @@
       "severity": "critical",
       "path": "/api/auth/login",
       "title": "NoSQL injection: operator bypass on POST /api/auth/login"
+    },
+    {
+      "check": "graphql-injection",
+      "severity": "high",
+      "path": "/graphql",
+      "title": "SQL injection in GraphQL: product(name)"
     },
     {
       "check": "open-redirect",
@@ -270,6 +312,36 @@
       "severity": "medium",
       "path": "/graphql",
       "title": "GraphQL introspection enabled: /graphql"
+    },
+    {
+      "check": "user-enumeration",
+      "severity": "medium",
+      "path": "/api/session",
+      "title": "User enumeration: login at /api/session reveals which accounts exist"
+    },
+    {
+      "check": "user-enumeration",
+      "severity": "medium",
+      "path": "/api/password/forgot",
+      "title": "User enumeration: password reset at /api/password/forgot reveals which accounts exist"
+    },
+    {
+      "check": "session",
+      "severity": "high",
+      "path": "/api/account",
+      "title": "Session fixation: the pre-login session ID works after \"bob\" logs in"
+    },
+    {
+      "check": "session",
+      "severity": "medium",
+      "path": "/api/account",
+      "title": "Session still valid after logout (\"bob\")"
+    },
+    {
+      "check": "session",
+      "severity": "medium",
+      "path": "/api/account",
+      "title": "Sessions survive a password change (\"bob\")"
     }
   ]
 }

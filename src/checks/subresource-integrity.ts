@@ -31,6 +31,7 @@ export const subresourceIntegrityCheck: Check = {
             references: ['https://developer.mozilla.org/docs/Web/Security/Subresource_Integrity'],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: url,
           }),
         );
       }

@@ -22,6 +22,10 @@ import { secretsCheck } from './secrets.js';
 import { sourceMapsCheck } from './source-maps.js';
 import { sqlInjectionCheck } from './sql-injection.js';
 import { templateInjectionCheck } from './template-injection.js';
+import { massAssignmentCheck } from './mass-assignment.js';
+import { graphqlInjectionCheck } from './graphql-injection.js';
+import { userEnumerationCheck } from './user-enumeration.js';
+import { sessionCheck } from './session.js';
 
 export const builtInChecks: Check[] = [
   securityHeadersCheck,
@@ -33,10 +37,12 @@ export const builtInChecks: Check[] = [
   transportSecurityCheck,
   httpMethodsCheck,
   accessControlCheck,
+  massAssignmentCheck,
   reflectedInputCheck,
   templateInjectionCheck,
   sqlInjectionCheck,
   nosqlInjectionCheck,
+  graphqlInjectionCheck,
   openRedirectCheck,
   hostHeaderCheck,
   jsonpCheck,
@@ -47,6 +53,8 @@ export const builtInChecks: Check[] = [
   secretsCheck,
   sourceMapsCheck,
   graphqlIntrospectionCheck,
+  userEnumerationCheck,
+  sessionCheck,
 ];
 
 export {
@@ -73,6 +81,10 @@ export {
   sourceMapsCheck,
   sqlInjectionCheck,
   templateInjectionCheck,
+  massAssignmentCheck,
+  graphqlInjectionCheck,
+  userEnumerationCheck,
+  sessionCheck,
 };
 
 export function getCheck(id: string): Check | undefined {

@@ -16,8 +16,15 @@ npm run build
 node dist/cli.js scan --config examples/vulnerable-app/pentry.config.json
 ```
 
-In vulnerable mode you should see 45 findings (4 critical, 13 high, 17 medium,
+In vulnerable mode you should see 57 findings (4 critical, 21 high, 21 medium,
 10 low, 1 info). In hardened mode, none.
+
+The config shows the 1.3 features: a policy for `/api/admin/**`, a GraphQL schema
+file, and `bob` signing in with a login recipe instead of a token.
+
+To try zero-config mode, start the server on port 3000 and run `pentry scan` from
+an empty directory. It finds the app, discovers routes and reports about 20 issues
+with nothing set up. The authorization findings need the identities in the config.
 
 ## What's in it
 
@@ -43,6 +50,15 @@ In vulnerable mode you should see 45 findings (4 critical, 13 high, 17 medium,
 | `/api/me`              | Reflects any Origin with credentials; cacheable user JSON; JSONP `callback`          | `cors`, `cache-control`, `jsonp`      |
 | `/api/admin`           | No auth check                                                                        | `access-control`                      |
 | `/api/invoices/1`      | `bob` can read `alice`'s invoice (BOLA/IDOR)                                         | `access-control`                      |
+| `/api/invoices`        | Lists every invoice, so `bob` sees `alice`'s                                         | `access-control`                      |
+| `/api/admin/users`     | Any signed-in user gets the user list, not just `admin`                              | `access-control`                      |
+| `POST /api/reports`    | No auth check, while `GET /api/reports` has one                                      | `access-control`                      |
+| `PATCH /api/profile`   | Copies any profile field from the body, `role` included                              | `mass-assignment`                     |
+| `/graphql`             | `users` skips the auth check; `product(name)` builds SQL from `name`                 | `access-control`, `graphql-injection` |
+| `/api/session`         | Login keeps the pre-login session ID; unknown emails get their own error             | `session`, `user-enumeration`         |
+| `/api/logout`          | Clears the cookie but not the server-side session                                    | `session`                             |
+| `/api/password`        | Other sessions stay signed in after a password change                                | `session`                             |
+| `/api/password/forgot` | Says whether the account exists                                                      | `user-enumeration`                    |
 | `/api/items/<unknown>` | Returns a Node stack trace                                                           | `error-disclosure`                    |
 | `/.env`, `/.git/*`     | Served from the web root, along with `/.npmrc` and `/backup.sql`                     | `exposed-resources`                   |
 | `/graphql`             | Introspection enabled                                                                | `graphql-introspection`               |

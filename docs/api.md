@@ -3,14 +3,15 @@
 Everything Pentry exports from its package entry point. TypeScript types ship
 with the package.
 
-## `scan(config, options?)`
+## `scan(input, options?)`
 
 ```ts
-function scan(config: PentryConfig, options?: ScanOptions): Promise<ScanReport>;
+function scan(input: PentryConfig | AppTarget | string, options?: ScanOptions): Promise<ScanReport>;
 ```
 
 Runs a scan and resolves to a [`ScanReport`](#scanreport). This is the main
-entry point.
+entry point. `scan(app)` is short for `scan({ app })`, and `scan('http://…')` for
+`scan({ target })`.
 
 ```ts
 import { scan } from '@red_official/pentry';
@@ -57,11 +58,15 @@ The object returned by `scan`.
 | `newFindings()`          | `Finding[]`         | Findings not in the baseline. Only these can fail a run.                        |
 | `baselinedFindings()`    | `Finding[]`         | Findings accepted by the baseline.                                              |
 | `isBaselined(f)`         | `boolean`           | Whether a finding is in the baseline.                                           |
+| `acceptedBy(f)`          | `AcceptRule`        | The live `accept` rule covering a finding, or `undefined`.                      |
 | `bySeverity(sev)`        | `Finding[]`         | Findings of a given severity.                                                   |
 | `failureSummary()`       | `string`            | Human-readable reason the run failed, or `''` if it passed.                     |
 | `assert()`               | `void`              | Throws an error with `failureSummary()` if `!ok`.                               |
-| `format(fmt?)`           | `string`            | Render as `console` (default), `json`, `sarif`, `junit`, `markdown`, or `html`. |
+| `format(fmt?, opts?)`    | `string`            | Render as `console` (default), `json`, `sarif`, `junit`, `markdown`, or `html`. |
 | `toJSON()`               | `JsonReport`        | A separate copy of the JSON report, including evidence.                         |
+
+`format('markdown', { proof: true })` adds each finding's `curl` command. Without it,
+Markdown leaves out targets and requests.
 
 ### JSON reports
 
@@ -150,7 +155,21 @@ discoverRoutes(input: unknown, options?: DiscoverOptions): RouteSpec[];
 discoverExpressRoutes(app, options?: DiscoverOptions): RouteSpec[];
 discoverHonoRoutes(app, options?: DiscoverOptions): RouteSpec[];
 discoverOpenApiRoutes(spec, options?: DiscoverOptions): RouteSpec[];
+discoverFastifyRoutes(app, options?: DiscoverOptions): RouteSpec[];
+discoverNextRoutes(dir?: string, options?: DiscoverOptions): RouteSpec[];
+graphqlRoutes(schema: GraphqlSchema, endpoint: string): RouteSpec[];
+parseSdl(sdl: string): GraphqlSchema;
+parseIntrospection(json: unknown): GraphqlSchema | undefined;
+toCurl(evidence: Evidence): string;
 ```
+
+`scan` calls these itself when no routes are listed (see
+[Route discovery](./configuration.md#route-discovery)). Use them directly to
+inspect or edit the routes first. `discoverFastifyRoutes` reads
+`app.printRoutes()`, so call it after your routes are registered.
+`discoverNextRoutes` reads `app/` and `pages/` from disk without running them.
+`graphqlRoutes` turns each query and mutation into a `POST` route with an
+`operation` (`"query users"`) and a ready-to-send body.
 
 Pass `{ pathParams: { id: '<real-id>' } }` to seed concrete IDs (such as UUIDs)
 instead of the default `1`. `discoverOpenApiRoutes` sets each route's `params`
@@ -177,20 +196,46 @@ Existing files are preserved. Returns `{ created, skipped, runner }`.
 
 ## Test matchers
 
-`pentryMatchers` is exported from the main entry and from
-`@red_official/pentry/matchers`. It works with both Vitest and Jest:
+Load them once, from a setup file or the test itself. The types come along (Vitest
+3.2 or later, or `@types/jest`).
 
 ```ts
-import { expect } from 'vitest';
-import { pentryMatchers } from '@red_official/pentry/matchers';
-
-expect.extend(pentryMatchers);
-
-expect(report).toBeSecure(); // no new findings at/above failOn
-expect(report).toHaveNoFindingsAbove('high'); // no new findings at/above 'high'
+// vitest.config.ts
+export default defineConfig({ test: { setupFiles: ['@red_official/pentry/vitest'] } });
 ```
 
-Both matchers fail on an incomplete report, even if the findings list is empty.
+```js
+// jest.config.js
+module.exports = { setupFilesAfterEnv: ['@red_official/pentry/jest'] };
+```
+
+```ts
+expect(report).toPass(); // nothing new at or above failOn; the failure shows proof, curl and fix
+expect(report).toHaveNoFindings(); // nothing new at any severity
+expect(report).toHaveNoFindings('access-control'); // the same, for one check
+expect(report).toHaveNoFindingsAbove('high'); // nothing new at or above 'high'
+expect(report).toBeSecure(); // like toPass, with a shorter message
+```
+
+Baselined and accepted findings don't count. The matchers fail on an incomplete
+report, even if the findings list is empty. `toHaveNoFindings` throws if you name a
+check that wasn't part of the scan, so a typo can't pass.
+
+To register them yourself, `pentryMatchers` is exported from the main entry and from
+`@red_official/pentry/matchers`.
+
+## Recording traffic
+
+```ts
+recordTraffic(context: PlaywrightContext, dir?: string): () => Promise<string | undefined>;
+cypressTasks(dir?: string): Record<string, Function>;
+```
+
+`recordTraffic` listens to a Playwright browser context. The function it returns
+writes a HAR file into `dir` (`pentry-traffic` by default) and resolves to its path.
+For Cypress, `recordTraffic()` from `@red_official/pentry/cypress` runs in the browser
+and `cypressTasks` writes the file. See
+[Recorded traffic](./configuration.md#recorded-traffic).
 
 ## Checks
 
@@ -209,7 +254,8 @@ Individual checks are also exported by name: `securityHeadersCheck`,
 `errorDisclosureCheck`, `exposedResourcesCheck`, `graphqlIntrospectionCheck`,
 `templateInjectionCheck`, `sqlInjectionCheck`, `nosqlInjectionCheck`,
 `openRedirectCheck`, `hostHeaderCheck`, `jsonpCheck`, `csrfCheck`, `jwtCheck`,
-`secretsCheck`, `sourceMapsCheck`.
+`secretsCheck`, `sourceMapsCheck`, `massAssignmentCheck`, `graphqlInjectionCheck`,
+`userEnumerationCheck`, `sessionCheck`.
 
 ## Logging
 
@@ -234,6 +280,8 @@ The package exports all public types, including: `PentryConfig`, `AppTarget`,
 `FastifyLikeApp`, `NodeRequestListener`, `FetchHandler`, `AuthProvider`,
 `CrawlConfig`, `CrawlOptions`, `DiscoverOptions`,
 `ResolvedConfig`, `RouteSpec`, `ResolvedRoute`, `AuthConfig`, `CheckOverride`, `IgnoreRule`,
+`AcceptRule`, `StorageStateRecipe`, `ScanInput`, `FormatOptions`, `PentryAssertions`,
+`PlaywrightContext`, `RecordedRequest`,
 `Check`, `CheckContext`, `Finding`, `FindingInput`, `Evidence`,
 `RequestEvidence`, `ResponseEvidence`, `Severity`, `SeveritySummary`,
 `HttpClient`, `HttpRequestOptions`, `HttpResponse`, `Logger`, `ScanOptions`,

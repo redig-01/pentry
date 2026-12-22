@@ -1,0 +1,32 @@
+# Copy this job into .gitlab-ci.yml and change the variables for your app.
+# Findings show up in the merge request's test report, each with its curl command.
+pentry:
+  stage: test
+  image: node:22
+  variables:
+    PENTRY_VERSION: '1'
+    PENTRY_START: 'npm start'
+    PENTRY_TARGET: 'http://localhost:3000'
+    PENTRY_FAIL_ON: 'medium'
+    GIT_DEPTH: '0'
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - npm ci
+    - npm run build --if-present
+    - sh -c "$PENTRY_START" &
+    - npx --yes wait-on --timeout 60000 "$PENTRY_TARGET"
+    # Merge requests scan the routes they changed. The default branch scans everything.
+    - |
+      if [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        set -- --changed "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      fi
+      npx --yes "@red_official/pentry@$PENTRY_VERSION" scan "$PENTRY_TARGET" \
+        --fail-on "$PENTRY_FAIL_ON" --format junit --output pentry-junit.xml \
+        --summary pentry-summary.md "$@"
+  artifacts:
+    when: always
+    paths: [pentry-summary.md]
+    reports:
+      junit: pentry-junit.xml

@@ -7,6 +7,14 @@ import { pathToFileURL } from 'node:url';
 
 const SESSION_USER = { id: 7, name: 'alice', email: 'alice@example.test' };
 const ITEMS = { 1: { id: 1, name: 'Widget' }, 2: { id: 2, name: 'Gadget' } };
+const INVOICES = [
+  { id: 1, owner: 'alice', total: 249 },
+  { id: 2, owner: 'bob', total: 80 },
+];
+const USERS = [
+  { id: 7, email: 'alice@example.test' },
+  { id: 8, email: 'bob@example.test' },
+];
 
 const FAKE_ENV = `DATABASE_URL=postgres://app:hunter2@db.internal:5432/app
 STRIPE_SECRET_KEY=sk_test_not_a_real_key
@@ -57,6 +65,29 @@ const escapeHtml = (s) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 
+function readBody(req, done) {
+  let raw = '';
+  req.on('data', (c) => (raw += c));
+  req.on('end', () => {
+    let data;
+    try {
+      data = JSON.parse(raw || '{}');
+    } catch {
+      data = Object.fromEntries(new URLSearchParams(raw));
+    }
+    done(data && typeof data === 'object' ? data : {});
+  });
+}
+
+function parseCookies(header = '') {
+  return Object.fromEntries(
+    header
+      .split(';')
+      .map((c) => c.trim().split('='))
+      .filter(([k]) => k),
+  );
+}
+
 function page(title, body) {
   return `<!doctype html>
 <html>
@@ -70,18 +101,33 @@ ${body}
 
 export function createApp({ hardened = false } = {}) {
   const vulnerable = !hardened;
+  // bob signs in with a password and gets a session cookie; the others use bearer tokens.
+  const accounts = { 'bob@example.test': { user: 'bob', password: 'bob-pw' } };
+  const sessions = new Map();
+  let issued = 0;
+  const newSid = (prefix) => `${prefix}-${++issued}-${Math.random().toString(36).slice(2, 10)}`;
+  const sessionCookie = (sid) => `sid=${sid}; Path=/; HttpOnly; SameSite=Lax`;
+  const profiles = {
+    alice: { id: 7, name: 'alice', role: 'user', verified: false },
+    bob: { id: 8, name: 'bob', role: 'user', verified: false },
+    admin: { id: 1, name: 'admin', role: 'admin', verified: true },
+  };
 
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
     const authHeader = req.headers.authorization;
-    const authed =
-      authHeader === 'Bearer demo-token' ||
-      authHeader === 'Bearer alice-token' ||
-      authHeader === 'Bearer bob-token' ||
-      authHeader === 'Bearer admin-token';
-    const isAlice = authHeader === 'Bearer alice-token';
-    const isAdmin = authHeader === 'Bearer admin-token' || authHeader === 'Bearer demo-token';
+    const cookies = parseCookies(req.headers.cookie);
+    const bearer = {
+      'Bearer alice-token': 'alice',
+      'Bearer bob-token': 'bob',
+      'Bearer admin-token': 'admin',
+      'Bearer demo-token': 'admin',
+    };
+    const user = bearer[authHeader] ?? sessions.get(cookies.sid) ?? null;
+    const authed = user !== null;
+    const isAlice = user === 'alice';
+    const isAdmin = user === 'admin';
 
     const send = (status, type, body, headers = {}) => {
       const base = hardened
@@ -359,18 +405,137 @@ export function createApp({ hardened = false } = {}) {
     }
 
     // graphql-introspection
+    // graphql-injection: the product resolver builds SQL from its argument.
+    // access-control: the users query skips the auth check.
     if (path === '/graphql' && req.method === 'POST') {
-      let body = '';
-      req.on('data', (c) => (body += c));
-      req.on('end', () => {
-        const introspection = body.includes('__schema');
-        if (introspection && hardened) {
-          return json(400, { errors: [{ message: 'Introspection is disabled' }] });
+      return readBody(req, (data) => {
+        const query = String(data.query ?? '');
+        const vars = data.variables ?? {};
+        if (query.includes('__schema')) {
+          if (hardened) return json(400, { errors: [{ message: 'Introspection is disabled' }] });
+          return json(200, GRAPHQL_SCHEMA);
         }
-        if (introspection) return json(200, GRAPHQL_SCHEMA);
+        if (/\bproduct\s*\(/.test(query)) {
+          const name = String(vars.name ?? '');
+          if (vulnerable && /['"]/.test(name)) {
+            return json(200, {
+              data: { product: null },
+              errors: [{ message: `SQLITE_ERROR: unrecognized token: "'${name}'"` }],
+            });
+          }
+          const found = Object.values(ITEMS).find((item) => item.name === name);
+          return json(200, { data: { product: found ? { __typename: 'Product' } : null } });
+        }
+        if (/\busers\b/.test(query)) {
+          if (vulnerable || authed) {
+            return json(200, { data: { users: USERS.map(() => ({ __typename: 'User' })) } });
+          }
+          return json(200, { data: { users: null }, errors: [{ message: 'Not authorized' }] });
+        }
+        if (/\bme\b/.test(query)) {
+          return json(200, { data: { me: authed ? { __typename: 'User' } : null } });
+        }
         return json(200, { data: null });
       });
-      return;
+    }
+
+    // session: GET hands out an anonymous session ID.
+    if (path === '/api/session' && req.method === 'GET') {
+      const sid = newSid('anon');
+      sessions.set(sid, null);
+      return json(200, { authenticated: false }, { 'set-cookie': sessionCookie(sid) });
+    }
+
+    // user-enumeration: unknown emails get their own error.
+    // session: signing in keeps the session ID the browser already had (fixation).
+    if (path === '/api/session' && req.method === 'POST') {
+      return readBody(req, (data) => {
+        const account = accounts[data.email];
+        if (!account || account.password !== data.password) {
+          if (vulnerable && !account) return json(404, { error: 'No account with that email' });
+          if (vulnerable) return json(401, { error: 'Wrong password' });
+          return json(401, { error: 'Invalid email or password' });
+        }
+        if (vulnerable && sessions.has(cookies.sid)) {
+          sessions.set(cookies.sid, account.user);
+          return json(200, { ok: true });
+        }
+        const sid = newSid('s');
+        sessions.set(sid, account.user);
+        return json(200, { ok: true }, { 'set-cookie': sessionCookie(sid) });
+      });
+    }
+
+    // session: logout clears the cookie but not the server-side session.
+    if (path === '/api/logout' && req.method === 'POST') {
+      if (hardened) sessions.delete(cookies.sid);
+      return json(200, { ok: true }, { 'set-cookie': 'sid=; Path=/; Max-Age=0; HttpOnly' });
+    }
+
+    // session: changing the password leaves other sessions signed in.
+    if (path === '/api/password' && req.method === 'POST') {
+      const signedIn = sessions.get(cookies.sid);
+      const account = Object.values(accounts).find((a) => a.user === signedIn);
+      if (!account) return json(401, { error: 'unauthorized' });
+      return readBody(req, (data) => {
+        if (data.current !== account.password || typeof data.next !== 'string') {
+          return json(400, { error: 'current password is wrong' });
+        }
+        account.password = data.next;
+        if (hardened) {
+          for (const [sid, owner] of sessions) {
+            if (owner === account.user && sid !== cookies.sid) sessions.delete(sid);
+          }
+        }
+        return json(200, { ok: true });
+      });
+    }
+
+    // user-enumeration: password reset says whether the account exists.
+    if (path === '/api/password/forgot' && req.method === 'POST') {
+      return readBody(req, (data) => {
+        if (vulnerable && !accounts[data.email]) {
+          return json(404, { error: 'No account with that email' });
+        }
+        return json(200, { message: 'If that account exists, we sent a reset link.' });
+      });
+    }
+
+    // access-control (method confusion): GET checks auth, POST doesn't.
+    if (path === '/api/reports') {
+      if (req.method === 'POST') {
+        if (hardened && !authed) return json(401, { error: 'unauthorized' });
+        return json(201, { id: 3, created: true });
+      }
+      if (!authed) return json(401, { error: 'unauthorized' });
+      return json(200, [{ id: 1, title: 'Q3 revenue' }]);
+    }
+
+    // access-control (vertical): any signed-in user can list users, not just admins.
+    if (path === '/api/admin/users') {
+      if (!authed) return json(401, { error: 'unauthorized' });
+      if (vulnerable || isAdmin) return json(200, USERS);
+      return json(403, { error: 'forbidden' });
+    }
+
+    // access-control (list leak): every invoice comes back, not just the caller's.
+    if (path === '/api/invoices') {
+      if (!authed) return json(401, { error: 'unauthorized' });
+      return json(200, vulnerable || isAdmin ? INVOICES : INVOICES.filter((i) => i.owner === user));
+    }
+
+    // mass-assignment: PATCH copies any field the profile has, role included.
+    if (path === '/api/profile') {
+      if (!authed) return json(401, { error: 'unauthorized' });
+      const profile = profiles[user];
+      if (req.method !== 'PATCH') return json(200, profile);
+      return readBody(req, (data) => {
+        for (const [key, value] of Object.entries(data)) {
+          const writable = vulnerable ? key in profile && key !== 'id' : key === 'name';
+          if (writable) profile[key] = value;
+        }
+        return json(200, profile);
+      });
     }
 
     // exposed-resources

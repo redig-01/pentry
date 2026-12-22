@@ -158,4 +158,12 @@ describe.skipIf(windows && !existsSync(bash))('Action review delivery', () => {
     expect(result.args).toContain('--exclude\ninfo-disclosure');
     expect(result.args).toContain('--passive');
   });
+  it('forwards har and proof, and changed on pull requests only', () => {
+    const inputs = { CHANGED: 'origin/main', HAR: 'pentry-traffic', PROOF: 'true' };
+    const pr = invoke({ ...inputs, GITHUB_EVENT_NAME: 'pull_request' });
+    expect(pr.args).toContain('--changed\norigin/main\n--har\npentry-traffic\n--proof');
+    const push = invoke({ ...inputs, GITHUB_EVENT_NAME: 'push' });
+    expect(push.args).not.toContain('--changed');
+    expect(push.args).toContain('--proof');
+  });
 });

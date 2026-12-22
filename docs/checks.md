@@ -121,16 +121,52 @@ that sets `protected: true`, `allow`, or `deny`.
   on `DELETE`/`PUT`/`PATCH` routes.
 - Allowed identities are tested **second** and flagged if they receive `401`,
   `403`, `404`, `5xx`, or a login redirect.
+- **Policies** apply the same rules to every matching route, including discovered
+  routes and GraphQL fields, so each identity is tried against every route it
+  shouldn't reach (vertical privilege escalation). For GraphQL, a `200` only counts
+  when the field comes back with data.
+- **Method confusion:** when `GET /path` refuses anonymous requests, other
+  methods on the same path that Pentry knows about are sent anonymously. A `2xx`
+  is flagged. Of the routes Pentry discovered itself, only `POST` is sent.
+- **List leaks:** for a guarded route ending in an ID (`/invoices/1`), each
+  identity that may not open it requests the parent list (`/invoices`). If the
+  list has an item with that `id`, `_id` or `uuid`, it's flagged. Nested objects
+  that happen to share the ID don't count.
 
-| Finding                                 | Severity |
-| --------------------------------------- | -------- |
-| Protected route reachable without auth  | high     |
-| Broken authorization (`deny`/BOLA/BFLA) | high     |
-| HEAD / `X-HTTP-Method-Override` bypass  | high     |
-| Allowed identity could not access route | medium   |
+| Finding                                         | Severity |
+| ----------------------------------------------- | -------- |
+| Protected route reachable without auth          | high     |
+| Broken authorization (`deny`/policy/BOLA/BFLA)  | high     |
+| HEAD / `X-HTTP-Method-Override` bypass          | high     |
+| Write method open on a protected path           | high     |
+| List endpoint shows objects the user can't open | high     |
+| Allowed identity could not access route         | medium   |
 
 **Fix:** Enforce authentication, role checks, and object ownership server-side
 before returning data or performing actions.
+
+---
+
+## `mass-assignment`: Mass assignment
+
+**Active.** Runs on `POST`, `PUT` and `PATCH` routes you list with a `body`, and
+nowhere else. It sends that body once as is, then three more times with extra
+fields added: role fields (`role: "admin"`, `isAdmin`, `roles`, `permissions` …),
+ownership fields (`ownerId`, `userId`, `tenantId` …) and status fields
+(`verified`, `emailVerified`, `approved`). It then reads the object back (`GET`
+on the same path, or on `path/<id>` after a `POST`). A field counts only if it
+changed to the value Pentry sent. Without a read-back, only fields the object
+already had count, so a server that just echoes input isn't flagged. On `PUT`
+and `PATCH`, fields the object already had are set back afterwards. On `POST`,
+the records Pentry created stay in place.
+
+| Finding                                    | Severity |
+| ------------------------------------------ | -------- |
+| Role or ownership field accepted from body | high     |
+| Only status fields accepted                | medium   |
+
+**Fix:** Copy only the fields a client may change into the model (an allowlist or
+a DTO). Set role, owner and status fields from server-side state.
 
 ---
 
@@ -238,6 +274,22 @@ only finds the loud cases. Blind and time-based injection are out of scope.
 | Database error caused by a quote | high     |
 
 **Fix:** Use parameterized queries for every value and return generic errors.
+
+---
+
+## `graphql-injection`: SQL injection through GraphQL arguments
+
+**Active.** For every discovered GraphQL **query** with a string or ID argument,
+sends the query once with normal values and once per argument with a quote
+character, and flags SQL errors that only the quote causes. Mutations are never
+probed.
+
+| Finding                        | Severity |
+| ------------------------------ | -------- |
+| Database error from a resolver | high     |
+
+**Fix:** Use parameterized queries in resolvers and mask resolver errors before
+they reach clients.
 
 ---
 
@@ -428,6 +480,48 @@ flags any that return their schema.
 
 ---
 
+## `user-enumeration`: User enumeration
+
+**Active.** For identities with a [login recipe](./configuration.md#login-recipes),
+sends a wrong password for the real account and for a made-up one, twice each, and
+compares the answers. Different status codes are flagged. Different bodies are
+flagged only when each pair matches itself, after removing the email, numbers
+and IDs, so timestamps and CSRF tokens don't count. With `passwordReset` set, the
+reset endpoint is compared the same way.
+
+| Finding                                  | Severity |
+| ---------------------------------------- | -------- |
+| Login or reset reveals existing accounts | medium   |
+
+**Fix:** Answer the same way whether or not the account exists.
+
+---
+
+## `session`: Session handling
+
+**Active.** For identities with a login recipe, using fresh sessions so the scan's
+own session isn't touched. It runs after every other check.
+
+- **Fixation:** takes the cookies the app hands out before login, logs in with
+  them, and flags it if a cookie wasn't replaced and the old value now opens the
+  user's `check` route.
+- **Logout:** logs in, logs out at `logout`, and flags it if the same cookie or
+  token still works.
+- **Password change:** opens two sessions, changes the password with one
+  (`changePassword.body`), flags it if the other still works, then puts the
+  password back (`changePassword.revert`).
+
+| Finding                                | Severity |
+| -------------------------------------- | -------- |
+| Pre-login session ID works after login | high     |
+| Session still valid after logout       | medium   |
+| Sessions survive a password change     | medium   |
+
+**Fix:** Issue a new session ID on login, destroy sessions on the server at
+logout, and invalidate other sessions when the password changes.
+
+---
+
 ## What gets requested
 
 Each configured route (except `DELETE`) is requested once with its declared
@@ -439,6 +533,10 @@ asset extensions (`.css`, `.js`, images, fonts, etc.) and run routes bounded by
 a shared HTTP concurrency semaphore capped at `config.concurrency`. `DELETE`
 routes are never sent by passive checks or injection probes; only
 `access-control` tests them, running denied identities before allowed identities.
+
+Every finding carries the request that proves it: the matching part of the
+response (`evidence.response.excerpt`) and a `curl` command that sends the same
+request (`reproduce`). Credentials appear as `<redacted>` in the command.
 
 ## Selecting checks
 

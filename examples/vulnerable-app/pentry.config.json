@@ -28,6 +28,23 @@
       "path": "/api/account",
       "protected": true
     },
+    "/api/admin/users",
+    {
+      "path": "/api/reports",
+      "protected": true
+    },
+    {
+      "path": "/api/reports",
+      "method": "POST"
+    },
+    {
+      "path": "/api/profile",
+      "method": "PATCH",
+      "allow": ["alice", "bob", "admin"],
+      "body": {
+        "name": "Pentry"
+      }
+    },
     {
       "path": "/api/invoices/1",
       "allow": ["alice", "admin"]
@@ -39,6 +56,23 @@
       "params": ["username", "password"]
     }
   ],
+  "discover": {
+    "graphql": {
+      "endpoint": "/graphql",
+      "schema": "schema.graphql"
+    },
+    "sitemap": false
+  },
+  "policies": [
+    {
+      "match": "/api/admin/**",
+      "allow": ["admin"]
+    },
+    {
+      "match": "query.users",
+      "protected": true
+    }
+  ],
   "identities": {
     "alice": {
       "headers": {
@@ -46,8 +80,28 @@
       }
     },
     "bob": {
-      "headers": {
-        "authorization": "Bearer bob-token"
+      "login": {
+        "path": "/api/session",
+        "body": {
+          "email": "bob@example.test",
+          "password": "bob-pw"
+        }
+      },
+      "logout": "/api/logout",
+      "check": "/api/account",
+      "changePassword": {
+        "path": "/api/password",
+        "body": {
+          "current": "bob-pw",
+          "next": "bob-pw-2"
+        },
+        "revert": {
+          "current": "bob-pw-2",
+          "next": "bob-pw"
+        }
+      },
+      "passwordReset": {
+        "path": "/api/password/forgot"
       }
     },
     "admin": {

@@ -1,5 +1,5 @@
 import type { Disposition, Review, ScanReport } from '../report.js';
-import type { Finding, SeveritySummary } from '../types.js';
+import type { AcceptRule, Finding, SeveritySummary } from '../types.js';
 
 export interface JsonReport {
   tool: 'pentry';
@@ -9,7 +9,7 @@ export interface JsonReport {
   total: number;
   review: Review;
   resolvedFingerprints: string[] | null;
-  findings: Array<Finding & { disposition: Disposition }>;
+  findings: Array<Finding & { disposition: Disposition; accepted?: AcceptRule }>;
 }
 
 export function jsonReporter(report: ScanReport): JsonReport {
@@ -21,6 +21,9 @@ export function jsonReporter(report: ScanReport): JsonReport {
     total: report.findings.length,
     review: report.review(),
     resolvedFingerprints: report.resolvedFingerprints(),
-    findings: report.orderedFindings().map((f) => ({ ...f, disposition: report.disposition(f) })),
+    findings: report.orderedFindings().map((f) => {
+      const accepted = report.acceptedBy(f);
+      return { ...f, disposition: report.disposition(f), ...(accepted ? { accepted } : {}) };
+    }),
   };
 }

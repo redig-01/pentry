@@ -47,6 +47,7 @@ export const graphqlIntrospectionCheck: Check = {
             ],
             target: res.evidence.request.url,
             evidence: res.evidence,
+            proof: '__schema',
           }),
         );
       }

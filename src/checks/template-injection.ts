@@ -97,6 +97,7 @@ export const templateInjectionCheck: Check = {
           ],
           target: matched.res.evidence.request.url,
           evidence: matched.res.evidence,
+          proof: matched.hit.result,
         }),
       ];
     });

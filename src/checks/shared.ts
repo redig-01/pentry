@@ -20,12 +20,21 @@ export const isSuccess = (res: HttpResponse): boolean => res.status >= 200 && re
 const STATIC_ASSET_EXT =
   /\.(?:css|js|mjs|cjs|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|pdf|zip|map)(?:$|\?)/i;
 
+// Calling one would end the scan's own session.
+export const LOGOUT_PATH = /\/(?:log|sign)[-_]?(?:out|off)(?:\/|$)/i;
+
+// Bundles and source maps are far larger than a page.
+export const ASSET_BODY_LIMIT = 4 * 1024 * 1024;
+
 export const isStaticAssetPath = (path: string): boolean => STATIC_ASSET_EXT.test(path);
 
+// Routes Pentry found itself are never sent payloads that would overwrite records.
 export const isInjectableRoute = (route: ResolvedRoute): boolean =>
   route.method !== 'DELETE' &&
   route.method !== 'HEAD' &&
   route.method !== 'OPTIONS' &&
+  !route.graphql &&
+  !(route.source !== 'config' && (route.method === 'PUT' || route.method === 'PATCH')) &&
   !isStaticAssetPath(route.path);
 
 export async function mapWithConcurrency<T, R>(
@@ -47,11 +56,14 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
+const isReadOrListed = (r: ResolvedRoute): boolean =>
+  r.source === 'config' || r.method === 'GET' || r.method === 'HEAD';
+
 // Throws when nothing responds, so a dead target can't look clean.
 // Skips DELETE routes so passive checks never mutate/delete state concurrently with access-control.
 export async function observeRoutes(ctx: CheckContext): Promise<Observation[]> {
   const routes = ctx.routes
-    .filter((r) => r.method !== 'DELETE')
+    .filter((r) => r.method !== 'DELETE' && !r.operation && isReadOrListed(r))
     .sort((a, b) => Number(isRoot(b)) - Number(isRoot(a)));
   const out: Observation[] = [];
   let lastError: unknown;
@@ -78,7 +90,45 @@ export function alsoAffects(others: Observation[]): string {
 }
 
 export const routeLabel = (route: ResolvedRoute): string =>
-  route.method === 'GET' ? route.path : `${route.method} ${route.path}`;
+  route.operation
+    ? `${route.operation} (${route.path})`
+    : route.method === 'GET'
+      ? route.path
+      : `${route.method} ${route.path}`;
+
+export const routeKey = (route: ResolvedRoute): string =>
+  `${route.method} ${route.path}${route.operation ? ` ${route.operation}` : ''}`;
+
+export function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+// GraphQL answers 200 even when it refuses, so look at the data instead.
+export function graphqlData(route: ResolvedRoute, res: HttpResponse): unknown {
+  if (!route.graphql || !isSuccess(res)) return undefined;
+  const json = parseJson(res.body) as { data?: Record<string, unknown> | null } | undefined;
+  return json?.data?.[route.graphql.field] ?? undefined;
+}
+
+// A null field with no errors is an empty answer, not a refusal.
+export function refused(route: ResolvedRoute, res: HttpResponse): boolean {
+  if (!isSuccess(res)) return true;
+  if (!route.graphql) return false;
+  const json = parseJson(res.body) as { errors?: unknown[] } | undefined;
+  return (
+    graphqlData(route, res) === undefined && Array.isArray(json?.errors) && json.errors.length > 0
+  );
+}
+
+export function granted(route: ResolvedRoute, res: HttpResponse): boolean {
+  if (!route.graphql) return isSuccess(res);
+  const data = graphqlData(route, res);
+  return data !== undefined && !(Array.isArray(data) && data.length === 0);
+}
 
 export const COMMON_PARAMS = [
   'q',

@@ -1,6 +1,6 @@
 import type { ScanReport } from '../report.js';
 import type { Severity, SeveritySummary } from '../types.js';
-import { headline, notices, progress, totals } from './review.js';
+import { entriesOf, headline, notices, progress, totals } from './review.js';
 import { colors } from '../util/colors.js';
 
 const SEVERITY_LABEL: Record<Severity, string> = {
@@ -24,7 +24,7 @@ export function consoleReporter(report: ScanReport, summary: SeveritySummary): s
   const sorted = report.orderedFindings();
 
   let currentGroup = '';
-  for (const f of sorted) {
+  for (const { finding: f, others } of entriesOf(report, sorted)) {
     const group = report.disposition(f);
     if (group !== currentGroup) {
       currentGroup = group;
@@ -33,17 +33,30 @@ export function consoleReporter(report: ScanReport, summary: SeveritySummary): s
     }
     const baselined = report.isBaselined(f);
     lines.push('');
-    const tag = baselined ? colors.gray(' (baseline)') : '';
+    const rule = report.acceptedBy(f);
+    const tag = baselined
+      ? colors.gray(' (baseline)')
+      : rule
+        ? colors.gray(` (accepted until ${rule.until}: ${rule.reason})`)
+        : '';
     lines.push(`${SEVERITY_LABEL[f.severity]}  ${colors.bold(f.title)}${tag}`);
     lines.push(colors.gray(`      ${f.checkId} · ${f.target}`));
     lines.push(`      ${wrapText(f.description, 6)}`);
+    if (others.length) {
+      const paths = others.map((o) => pathOf(o.target) || o.target).join(', ');
+      lines.push(`      ${colors.cyan(`Also on ${others.length} more:`)} ${wrapText(paths, 6)}`);
+    }
     lines.push(`      ${colors.cyan('Fix:')} ${wrapText(f.remediation, 6)}`);
     if (f.evidence) {
       const ev = f.evidence;
       lines.push(
         colors.gray(`      ${ev.request.method} ${ev.request.url} → ${ev.response.status}`),
       );
+      if (ev.response.excerpt) {
+        lines.push(`      ${colors.cyan('Proof:')} ${clip(ev.response.excerpt, termWidth() - 13)}`);
+      }
     }
+    if (f.reproduce) lines.push(colors.gray(`      ${f.reproduce}`));
     if (f.references[0]) lines.push(colors.gray(colors.underline(`      ${f.references[0]}`)));
   }
 
@@ -78,9 +91,10 @@ export function briefReporter(report: ScanReport, summary: SeveritySummary): str
   const blocking = report.orderedFindings().filter((f) => report.disposition(f) === 'blocking');
   const idWidth = Math.max(0, ...blocking.map((f) => f.checkId.length));
   if (blocking.length) lines.push('');
-  for (const f of blocking) {
+  for (const { finding: f, others } of entriesOf(report, blocking)) {
     const path = pathOf(f.target);
-    const suffix = path && !f.title.includes(path) ? ` ${path}` : '';
+    const more = others.length ? ` +${others.length} more` : '';
+    const suffix = `${path && !f.title.includes(path) ? ` ${path}` : ''}${more}`;
     const room = Math.max(20, width - idWidth - 8);
     let text = `${f.title}${suffix}`;
     if (text.length > room) text = `${text.slice(0, room - 1)}…`;
@@ -123,6 +137,9 @@ function summaryLine(summary: SeveritySummary): string {
   const present = parts.filter((p): p is string => Boolean(p));
   return present.length ? present.join(colors.gray(' · ')) : colors.green('clean');
 }
+
+const clip = (text: string, width: number): string =>
+  text.length > width ? `${text.slice(0, Math.max(10, width) - 1)}…` : text;
 
 const termWidth = (): number => Math.min(100, process.stdout.columns || 100);
 

@@ -10,7 +10,7 @@ import {
   trailingIdPath,
 } from './shared.js';
 
-const SIGNATURES: Array<{ db: string; pattern: RegExp }> = [
+export const SQL_ERRORS: Array<{ db: string; pattern: RegExp }> = [
   {
     db: 'MySQL',
     pattern: /You have an error in your SQL syntax|ER_PARSE_ERROR|mysqli?_fetch|MySqlException/i,
@@ -37,7 +37,10 @@ const SIGNATURES: Array<{ db: string; pattern: RegExp }> = [
   },
 ];
 
-const PAYLOAD = `1'"`;
+export const SQL_PAYLOAD = `1'"`;
+
+export const sqlErrorText = (body: string): string | undefined =>
+  SQL_ERRORS.map((s) => s.pattern.exec(body)?.[0]).find(Boolean);
 
 export const sqlInjectionCheck: Check = {
   id: 'sql-injection',
@@ -50,7 +53,7 @@ export const sqlInjectionCheck: Check = {
     const perRoute = await mapWithConcurrency(routes, ctx.config.concurrency, async (route) => {
       const normal = await ctx.observe(route).catch(() => undefined);
       const findHit = (body: string) =>
-        SIGNATURES.find((s) => s.pattern.test(body) && !(normal && s.pattern.test(normal.body)));
+        SQL_ERRORS.find((s) => s.pattern.test(body) && !(normal && s.pattern.test(normal.body)));
 
       let matched: { res: Awaited<ReturnType<typeof ctx.http.request>>; db: string } | undefined;
 
@@ -61,7 +64,7 @@ export const sqlInjectionCheck: Check = {
             route,
             params,
             format,
-            (list) => list.map((p) => [p, PAYLOAD]),
+            (list) => list.map((p) => [p, SQL_PAYLOAD]),
             (res) => findHit(res.body)?.db,
           );
           if (outcome) {
@@ -73,7 +76,7 @@ export const sqlInjectionCheck: Check = {
       }
 
       if (!matched && route.method === 'GET') {
-        const idPath = trailingIdPath(route.path, PAYLOAD);
+        const idPath = trailingIdPath(route.path, SQL_PAYLOAD);
         if (idPath) {
           const res = await ctx.http.request({
             method: 'GET',
@@ -106,6 +109,7 @@ export const sqlInjectionCheck: Check = {
           ],
           target: matched.res.evidence.request.url,
           evidence: matched.res.evidence,
+          proof: sqlErrorText(matched.res.body),
         }),
       ];
     });

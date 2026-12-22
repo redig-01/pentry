@@ -30,6 +30,7 @@ export const infoDisclosureCheck: Check = {
           references: ['https://owasp.org/www-project-secure-headers/#server'],
           target: banner.res.evidence.request.url,
           evidence: banner.res.evidence,
+          proof: 'server',
         }),
       );
     }
@@ -49,6 +50,7 @@ export const infoDisclosureCheck: Check = {
           references: ['https://owasp.org/www-project-secure-headers/#x-powered-by'],
           target: first.res.evidence.request.url,
           evidence: first.res.evidence,
+          proof: header,
         }),
       );
     }

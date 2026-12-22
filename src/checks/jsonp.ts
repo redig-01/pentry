@@ -43,6 +43,7 @@ export const jsonpCheck: Check = {
           ],
           target: res.evidence.request.url,
           evidence: res.evidence,
+          proof: CALLBACK,
         }),
       ];
     });

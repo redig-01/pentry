@@ -1,6 +1,6 @@
 {
   "name": "@red_official/pentry",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Security regression testing for Node.js web apps and APIs. Run tests with Vitest, Jest or GitHub Actions. Zero runtime dependencies.",
   "keywords": [
     "security",
@@ -51,6 +51,20 @@
       "import": "./dist/matchers.js",
       "require": "./dist/matchers.cjs"
     },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "import": "./dist/vitest.js"
+    },
+    "./jest": {
+      "types": "./dist/jest.d.ts",
+      "import": "./dist/jest.js",
+      "require": "./dist/jest.cjs"
+    },
+    "./cypress": {
+      "types": "./dist/cypress.d.ts",
+      "import": "./dist/cypress.js",
+      "require": "./dist/cypress.cjs"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -58,6 +72,7 @@
   },
   "files": [
     "dist",
+    "templates",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -77,6 +92,14 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "peerDependencies": {
+    "vitest": ">=1"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

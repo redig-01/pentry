@@ -1,5 +1,27 @@
-import type { Check, CheckContext, Finding, HttpRequestOptions, ResolvedRoute } from '../types.js';
-import { BODY_METHODS, routeLabel } from './shared.js';
+import type {
+  Check,
+  CheckContext,
+  Finding,
+  HttpRequestOptions,
+  HttpResponse,
+  ResolvedRoute,
+} from '../types.js';
+import {
+  BODY_METHODS,
+  granted,
+  refused,
+  isSuccess,
+  parseJson,
+  routeKey,
+  routeLabel,
+} from './shared.js';
+
+const ID_SEGMENT = /^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const ID_FIELDS = ['id', '_id', 'uuid'];
+const BFLA_REFS = [
+  'https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/',
+  'https://cwe.mitre.org/data/definitions/285.html',
+];
 
 function requestForRoute(route: ResolvedRoute, identity: string): HttpRequestOptions {
   const options: HttpRequestOptions = {
@@ -58,12 +80,12 @@ export const accessControlCheck: Check = {
       // Run denied identities first so DELETE routes still exist when unauthorized callers probe them.
       for (const id of deniedIdentities) {
         const res = await ctx.http.request(requestForRoute(route, id));
-        if (res.status >= 200 && res.status < 300) {
+        if (granted(route, res)) {
           if (id === 'anonymous') {
             findings.push(
               ctx.finding({
-                key: `${route.method} ${route.path}`,
-                title: `Protected route reachable without authentication: ${route.path}`,
+                key: routeKey(route),
+                title: `Protected route reachable without authentication: ${route.operation ? label : route.path}`,
                 severity: 'high',
                 description:
                   `${label} is declared as protected, but an unauthenticated request returned ` +
@@ -78,12 +100,13 @@ export const accessControlCheck: Check = {
                 ],
                 target: res.evidence.request.url,
                 evidence: res.evidence,
+                proof: res.body.slice(0, 120) || `HTTP ${res.status}`,
               }),
             );
           } else {
             findings.push(
               ctx.finding({
-                key: `${route.method} ${route.path}:deny:${id}`,
+                key: `${routeKey(route)}:deny:${id}`,
                 title: `Broken authorization: "${id}" can access ${label}`,
                 severity: 'high',
                 description:
@@ -101,13 +124,14 @@ export const accessControlCheck: Check = {
                 ],
                 target: res.evidence.request.url,
                 evidence: res.evidence,
+                proof: res.body.slice(0, 120) || `HTTP ${res.status}`,
               }),
             );
           }
           continue;
         }
 
-        if (res.status === 401 || res.status === 403) {
+        if ((res.status === 401 || res.status === 403) && !route.graphql) {
           if (route.method === 'GET') {
             const headRes = await ctx.http.request({
               method: 'HEAD',
@@ -181,7 +205,9 @@ export const accessControlCheck: Check = {
 
       for (const id of route.allow) {
         const res = await ctx.http.request(requestForRoute(route, id));
+        const refusedGraphql = route.graphql !== undefined && refused(route, res);
         const denied =
+          refusedGraphql ||
           res.status === 401 ||
           res.status === 403 ||
           res.status === 404 ||
@@ -191,7 +217,7 @@ export const accessControlCheck: Check = {
 
         findings.push(
           ctx.finding({
-            key: `${route.method} ${route.path}:allow:${id}`,
+            key: `${routeKey(route)}:allow:${id}`,
             title: `Allowed identity "${id}" could not access ${label} (${res.status})`,
             severity: 'medium',
             description:
@@ -211,6 +237,150 @@ export const accessControlCheck: Check = {
       }
     }
 
+    findings.push(...(await methodConfusion(ctx)), ...(await listLeaks(ctx)));
     return findings;
   },
 };
+
+const isControlled = (r: ResolvedRoute): boolean =>
+  r.protected || r.allow.length > 0 || r.deny.length > 0;
+
+const deniesAnonymous = (r: ResolvedRoute): boolean =>
+  r.protected ||
+  (r.allow.length > 0 && !r.allow.includes('anonymous')) ||
+  r.deny.includes('anonymous');
+
+// Discovered PUT and DELETE routes are skipped: an unprotected one would really run.
+async function methodConfusion(ctx: CheckContext): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  const guarded = ctx.routes.filter(
+    (r) => r.method === 'GET' && !r.operation && isControlled(r) && deniesAnonymous(r),
+  );
+  for (const route of guarded) {
+    const siblings = ctx.routes.filter(
+      (r) =>
+        r.path === route.path &&
+        !r.operation &&
+        !isControlled(r) &&
+        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method) &&
+        (r.source === 'config' || r.method === 'POST'),
+    );
+    if (!siblings.length) continue;
+    const control = await ctx.http.request({
+      method: 'GET',
+      path: route.path,
+      identity: 'anonymous',
+    });
+    if (control.status !== 401 && control.status !== 403) continue;
+
+    for (const sibling of siblings) {
+      const options = requestForRoute(sibling, 'anonymous');
+      if (options.body === undefined && BODY_METHODS.has(sibling.method)) {
+        options.headers = { 'content-type': 'application/json' };
+        options.body = '{}';
+      }
+      const res = await ctx.http.request(options);
+      if (!isSuccess(res)) continue;
+      findings.push(
+        ctx.finding({
+          key: `${routeKey(sibling)}:method-confusion`,
+          title: `${sibling.method} ${route.path} works without authentication; GET requires it`,
+          severity: 'high',
+          description:
+            `GET ${route.path} refuses anonymous requests (${control.status}), but an anonymous ` +
+            `${sibling.method} to the same path returned ${res.status}. Authentication is only ` +
+            'enforced for some methods, so the write path is open.',
+          remediation:
+            'Attach the auth middleware to the path or router rather than to individual method ' +
+            'handlers, so every method on a protected path is checked.',
+          references: ['https://cwe.mitre.org/data/definitions/650.html', ...BFLA_REFS],
+          target: res.evidence.request.url,
+          evidence: res.evidence,
+          proof: res.body.slice(0, 120) || `HTTP ${res.status}`,
+        }),
+      );
+    }
+  }
+  return findings;
+}
+
+const hasId = (item: unknown, id: string): boolean =>
+  Boolean(item) &&
+  typeof item === 'object' &&
+  ID_FIELDS.some((field) => {
+    const value = (item as Record<string, unknown>)[field];
+    return value !== undefined && value !== null && String(value) === id;
+  });
+
+// Only the list's own items count, so an order's line item with id 1 isn't invoice 1.
+function containsId(data: unknown, id: string): unknown {
+  const lists: unknown[][] = [];
+  if (Array.isArray(data)) lists.push(data);
+  else if (data && typeof data === 'object') {
+    for (const value of Object.values(data as Record<string, unknown>)) {
+      if (Array.isArray(value)) lists.push(value);
+    }
+  }
+  for (const list of lists) {
+    const hit = list.find((item) => hasId(item, id));
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+// An object a user can't open directly shouldn't appear in the list they can open.
+async function listLeaks(ctx: CheckContext): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  const named = new Set(Object.keys(ctx.config.identities));
+  const reported = new Set<string>();
+  for (const route of ctx.routes) {
+    if (route.method !== 'GET' || route.operation || !isControlled(route)) continue;
+    const parts = route.path.split('?')[0]!.split('/');
+    const id = parts.pop()!;
+    if (!ID_SEGMENT.test(id) || parts.length < 2) continue;
+    const parent = parts.join('/');
+
+    const denied = [...named].filter(
+      (name) =>
+        route.deny.includes(name) ||
+        (route.allow.length > 0 &&
+          !route.allow.includes(name) &&
+          !route.allow.includes('anonymous')),
+    );
+    for (const name of denied) {
+      if (reported.has(`${parent}:${name}:${id}`)) continue;
+      let res: HttpResponse;
+      try {
+        res = await ctx.http.request({ method: 'GET', path: parent, identity: name });
+      } catch {
+        continue;
+      }
+      if (!isSuccess(res)) continue;
+      const leaked = containsId(parseJson(res.body), id);
+      if (!leaked) continue;
+      reported.add(`${parent}:${name}:${id}`);
+      findings.push(
+        ctx.finding({
+          key: `GET ${parent}:list-leak:${name}:${id}`,
+          title: `List endpoint leaks objects: "${name}" sees ${route.path} in ${parent}`,
+          severity: 'high',
+          description:
+            `"${name}" is not allowed to read ${route.path}, but GET ${parent} as "${name}" ` +
+            `returned that object in its list. The collection isn't filtered by owner, so every ` +
+            'object is readable through the list even when the detail route is locked down.',
+          remediation:
+            'Filter list queries by the caller (e.g. `WHERE owner_id = :userId`) in the data layer, ' +
+            'using the same ownership rule as the detail route.',
+          references: [
+            'https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/',
+            'https://cwe.mitre.org/data/definitions/639.html',
+          ],
+          target: res.evidence.request.url,
+          evidence: res.evidence,
+          proof: JSON.stringify(leaked),
+        }),
+      );
+    }
+  }
+  return findings;
+}

@@ -8,6 +8,10 @@ import type {
 } from '../types.js';
 import { FETCH_FORBIDDEN_METHODS, rawRequest } from './raw.js';
 
+const bodies = new WeakMap<object, string>();
+
+export const bodyOf = (evidence: Evidence): string | undefined => bodies.get(evidence.request);
+
 const SENSITIVE_REQUEST_HEADERS = new Set([
   'authorization',
   'cookie',
@@ -50,6 +54,8 @@ export class FetchHttpClient implements HttpClient {
 
   resolve(path: string): string {
     if (/^https?:\/\//i.test(path)) return path;
+    // `//name/x` is a path here. new URL(path, base) would read it as another host.
+    if (path.startsWith('/')) return new URL(this.runtimeBaseUrl.origin + path).toString();
     return new URL(path, this.runtimeBaseUrl).toString();
   }
 
@@ -64,7 +70,8 @@ export class FetchHttpClient implements HttpClient {
     const method = (options.method ?? 'GET').toUpperCase();
     const url = this.resolve(options.path);
 
-    const auth = this.resolveAuth(options);
+    const sameOrigin = new URL(url).origin === this.runtimeBaseUrl.origin;
+    const auth = sameOrigin ? this.resolveAuth(options) : undefined;
     const authHeaders: Record<string, string> = {};
     const redactedKeys = new Set<string>();
     if (auth) {
@@ -90,11 +97,21 @@ export class FetchHttpClient implements HttpClient {
     // fetch throws on TRACE/TRACK/CONNECT and silently drops a custom Host.
     const raw = FETCH_FORBIDDEN_METHODS.has(method) || 'host' in headers;
     await this.acquire();
+    const limit = Math.max(this.config.maxBodyCapture, options.maxBody ?? 0);
+    const send = () =>
+      raw
+        ? this.sendRaw(url, method, headers, options.body, limit)
+        : this.sendFetch(url, method, headers, options.body, limit).catch((error: unknown) => {
+            // fetch refuses a list of ports, like 6000 and 10080, that an app can still use.
+            if ((error as { cause?: Error }).cause?.message !== 'bad port') throw error;
+            return this.sendRaw(url, method, headers, options.body, limit);
+          });
     let sent: SentResponse;
     try {
-      sent = raw
-        ? await this.sendRaw(url, method, headers, options.body)
-        : await this.sendFetch(url, method, headers, options.body);
+      sent = await send().catch((error: unknown) => {
+        if ((method === 'GET' || method === 'HEAD') && isDropped(error)) return send();
+        throw error;
+      });
     } finally {
       this.release();
     }
@@ -133,10 +150,12 @@ export class FetchHttpClient implements HttpClient {
       },
     };
 
+    bodies.set(evidence.request, body);
     return { status, headers: responseHeaders, setCookies, body, evidence };
   }
 
   private resolveAuth(options: HttpRequestOptions): AuthConfig | undefined {
+    if (options.auth) return options.auth;
     if (options.identity === 'anonymous') return undefined;
     if (options.identity !== undefined) {
       const auth = this.config.identities[options.identity];
@@ -154,28 +173,27 @@ export class FetchHttpClient implements HttpClient {
     method: string,
     headers: Record<string, string>,
     body: string | undefined,
+    limit: number,
   ): Promise<SentResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeout);
-    let response: Response;
     try {
-      response = await fetch(url, {
+      const response = await fetch(url, {
         method,
         headers,
         body,
         redirect: 'manual',
         signal: controller.signal,
       });
+      return {
+        status: response.status,
+        responseHeaders: headersToObject(response.headers),
+        setCookies: extractSetCookies(response.headers),
+        body: await readBody(response, limit),
+      };
     } finally {
       clearTimeout(timer);
     }
-    const rawBody = await safeReadBody(response);
-    return {
-      status: response.status,
-      responseHeaders: headersToObject(response.headers),
-      setCookies: extractSetCookies(response.headers),
-      body: rawBody.slice(0, this.config.maxBodyCapture),
-    };
   }
 
   private async sendRaw(
@@ -183,15 +201,9 @@ export class FetchHttpClient implements HttpClient {
     method: string,
     headers: Record<string, string>,
     body: string | undefined,
+    limit: number,
   ): Promise<SentResponse> {
-    const res = await rawRequest(
-      url,
-      method,
-      headers,
-      body,
-      this.config.timeout,
-      this.config.maxBodyCapture,
-    );
+    const res = await rawRequest(url, method, headers, body, this.config.timeout, limit);
     return {
       status: res.status,
       responseHeaders: res.headers,
@@ -206,6 +218,17 @@ interface SentResponse {
   responseHeaders: Record<string, string>;
   setCookies: string[];
   body: string;
+}
+
+// The connection broke mid-request. A refused connection or a timeout isn't retried.
+function isDropped(error: unknown): boolean {
+  const { message, code, cause } = error as {
+    message?: string;
+    code?: string;
+    cause?: { code?: string };
+  };
+  if ([code, cause?.code].some((c) => c === 'ECONNRESET' || c === 'UND_ERR_SOCKET')) return true;
+  return message === 'aborted' || message === 'socket hang up';
 }
 
 function lowerKeys(input: Record<string, string>): Record<string, string> {
@@ -232,12 +255,23 @@ function extractSetCookies(headers: Headers): string[] {
   return single ? [single] : [];
 }
 
-async function safeReadBody(response: Response): Promise<string> {
+// Keeps what arrived when a stream never ends or the server cuts it short.
+async function readBody(response: Response, limit: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let text = '';
   try {
-    return await response.text();
+    while (text.length < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    if (text.length >= limit) void reader.cancel().catch(() => undefined);
   } catch {
-    return '';
+    // The headers and the partial body are still worth checking.
   }
+  return (text + decoder.decode()).slice(0, limit);
 }
 
 function redactSetCookie(cookie: string): string {

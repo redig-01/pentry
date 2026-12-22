@@ -97,6 +97,7 @@ export const openRedirectCheck: Check = {
               ],
               target: outcome.res.evidence.request.url,
               evidence: outcome.res.evidence,
+              proof: outcome.res.headers['location'] ? 'location' : SENTINEL_HOST,
             }),
           ];
         }

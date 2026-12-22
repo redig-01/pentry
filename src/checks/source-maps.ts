@@ -69,6 +69,7 @@ export const sourceMapsCheck: Check = {
           references: ['https://cwe.mitre.org/data/definitions/540.html'],
           target: mapRes.evidence.request.url,
           evidence: mapRes.evidence,
+          proof: '"sources"',
         }),
       );
     }

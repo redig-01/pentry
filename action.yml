@@ -49,6 +49,18 @@ inputs:
     description: 'Run only passive checks (no active probes).'
     required: false
     default: 'false'
+  changed:
+    description: 'Only scan routes whose code changed since this git ref (e.g. origin/main). Applies to pull requests; other events scan everything. Needs fetch-depth: 0.'
+    required: false
+    default: ''
+  har:
+    description: 'HAR file or directory of recorded e2e traffic to add routes and a session from.'
+    required: false
+    default: ''
+  proof:
+    description: 'Include the curl command for each finding in the summary and PR comment. They are visible to anyone who can see the PR.'
+    required: false
+    default: 'false'
   summary:
     description: 'Add the report to the job summary.'
     required: false
@@ -84,6 +96,9 @@ runs:
         ONLY: ${{ inputs.only }}
         EXCLUDE: ${{ inputs.exclude }}
         PASSIVE: ${{ inputs.passive }}
+        CHANGED: ${{ inputs.changed }}
+        HAR: ${{ inputs.har }}
+        PROOF: ${{ inputs.proof }}
         SUMMARY: ${{ inputs.summary }}
         COMMENT: ${{ inputs.comment }}
         GH_TOKEN: ${{ inputs.github-token }}
